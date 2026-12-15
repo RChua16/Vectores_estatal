@@ -78,7 +78,7 @@ p{line-height:1.45}
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Vectores Estatal">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="icon" type="image/png" sizes="192x192" href="icon.svg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <script>
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   window.addEventListener('load', function () {
@@ -1992,17 +1992,34 @@ function kvGet(key) {
 }
 function kvSet(key, val) {
   return dbPromise.then(function (db) {
-    return new Promise(function (resolve) {
-      var r = db.transaction('kv', 'readwrite').objectStore('kv').put(val, key);
-      r.onsuccess = function () { resolve(); };
-      r.onerror = function () { resolve(); };
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('kv', 'readwrite');
+      var r = tx.objectStore('kv').put(val, key);
+      /* Resolver solo cuando la transacción confirma: si el guardado
+         falla (cuota, etc.) debe saberse, no fingirse. Antes un fallo
+         silencioso dejaba en el teléfono el dataset viejo (ovitrampas
+         del archivo ligero, semana 32) aunque PRIMARIO_OV ya se había
+         procesado en memoria. */
+      tx.oncomplete = function () { resolve(); };
+      tx.onerror = function () { reject(tx.error || r.error); };
+      tx.onabort = function () { reject(tx.error || new Error('Guardado abortado')); };
     });
   });
 }
+function kvDel(key) {
+  return dbPromise.then(function (db) {
+    return new Promise(function (resolve) {
+      var tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+      tx.oncomplete = function () { resolve(); };
+      tx.onerror = function () { resolve(); };
+      tx.onabort = function () { resolve(); };
+    });
+  }).catch(function () { /* sin IndexedDB no hay nada que borrar */ });
+}
 function guardarTodo() {
-  return Promise.all([kvSet('datos', estado.datos), kvSet('ajustes', estado.ajustes),
-    kvSet('existencias', estado.existencias), kvSet('clima', estado.clima),
-    kvSet('catalogoOv', estado.catalogoAprendido)]);
+  return Promise.all([guardarDatos(), kvSet('ajustes', estado.ajustes),
+    kvSet('existencias', estado.existencias), kvSet('clima', estado.clima)]);
 }
 var _catalogoOvCompletoCache = null;
 function catalogoOvCompleto() {
@@ -2020,12 +2037,42 @@ function catalogoOvCompleto() {
   _catalogoOvCompletoCache = out;
   return out;
 }
-function guardarAjustes() { return kvSet('ajustes', estado.ajustes); }
+function guardarAjustes() {
+  return kvSet('ajustes', estado.ajustes).catch(function () { /* ajustes: no bloquear */ });
+}
+/* Datos guardados por base (clave 'datos:<tipo>' + índice), no en un
+   solo valor gigante: cada put es chico, un fallo se detecta y no se
+   pierde todo el tablero. Al cargar se migra el formato anterior
+   (un solo 'datos') sin perder nada. */
 function guardarDatos() {
   estado.versionDatos++;
   cacheSecciones = {};
-  return Promise.all([kvSet('datos', estado.datos),
-    kvSet('catalogoOv', estado.catalogoAprendido)]);
+  var tipos = Object.keys(estado.datos);
+  return kvGet('datos-indice').then(function (indicePrevio) {
+    var promesas = tipos.map(function (t) {
+      return kvSet('datos:' + t, estado.datos[t]);
+    });
+    (indicePrevio || []).forEach(function (t) {
+      if (tipos.indexOf(t) < 0) promesas.push(kvDel('datos:' + t));
+    });
+    promesas.push(kvSet('datos-indice', tipos));
+    promesas.push(kvSet('catalogoOv', estado.catalogoAprendido));
+    return Promise.all(promesas);
+  }).then(function () { return kvDel('datos'); });
+}
+function cargarDatosGuardados() {
+  return kvGet('datos-indice').then(function (indice) {
+    if (Array.isArray(indice)) {
+      return Promise.all(indice.map(function (t) {
+        return kvGet('datos:' + t).then(function (v) { return [t, v]; });
+      })).then(function (pares) {
+        var datos = {};
+        pares.forEach(function (p) { if (p[1]) datos[p[0]] = p[1]; });
+        return datos;
+      });
+    }
+    return kvGet('datos'); /* formato anterior a v1.9 */
+  });
 }
 function mostrarCargando(texto) {
   var el = $('#cargando');
@@ -2270,7 +2317,10 @@ function importarPrimarioOv(file, salida) {
           nombre: file.name, hash: meta.hash || null, etag: meta.etag || null,
           lastModified: meta.lastModified || null, size: meta.size || file.tamano || null,
           sync: new Date().toISOString(),
-          ultimaDescargaPrimario: new Date().toISOString()
+          ultimaDescargaPrimario: new Date().toISOString(),
+          /* Para detectar si el dataset guardado quedó viejo (p. ej.
+             archivo ligero semana 32) aunque el archivo ya bajó. */
+          maxSemanaPrimario: ds.maxSemana
         };
       }
       var el = document.getElementById(lineaId);
@@ -2365,13 +2415,13 @@ function importarItems(items, salida) {
                 });
               });
               /* El archivo georreferenciado es respaldo y fuente de
-                 coordenadas: si PRIMARIO_OV ya trae lecturas igual o más
-                 recientes, no se pisan; solo se aprenden coordenadas. */
+                 coordenadas: PRIMARIO_OV es la fuente de lecturas y
+                 nunca se pisa con el archivo ligero (que llega solo a
+                 la semana 32); solo se aprenden coordenadas. */
               if (r.fuente === 'georreferenciado') {
                 var nuevasCoord = aprenderCatalogoOv(registros);
                 var actual = estado.datos.ovitrampas.anios[anio];
-                if (actual && actual.fuente === 'primario' &&
-                    (actual.maxSemana || 0) >= maxSem) {
+                if (actual && actual.fuente === 'primario') {
                   var rellenadas = rellenarCoordenadasPrimario();
                   salida.innerHTML += '<p class="ok">Coordenadas de ovitrampas ' +
                     'actualizadas desde ' + esc(file.name) + ': ' +
@@ -2403,9 +2453,22 @@ function importarItems(items, salida) {
   });
   return cadena.then(function () {
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
+      /* Datos nuevos: la semana del mapa vuelve a la última con datos
+         (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
+      if (cambios && typeof mapaEstado !== 'undefined')
+        mapaEstado.semanaManual = false;
       actualizarResumenNativo();
       revisarAlertasInsumos(true);
       revisarPendientesRC(true);
+      return cambios;
+    }, function (e) {
+      salida.innerHTML += '<p class="alerta"><b>No se pudieron guardar los datos ' +
+        'en el teléfono</b> (' + esc(e && e.message ? e.message : e) + '). ' +
+        'Lo importado se ve ahora, pero al cerrar la app podría volver a lo ' +
+        'anterior. Libera espacio y vuelve a sincronizar.</p>';
+      estado.ajustes.driveUltimoError =
+        'no se pudieron guardar los datos en el teléfono; libera espacio y re-sincroniza.';
+      guardarAjustes();
       return cambios;
     });
   });
@@ -2528,7 +2591,20 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
   function linea(html) { log.innerHTML += html; }
   var previo = estado.ajustes.driveArchivos[a.id] || {};
   var dsActual = datasetAnio('ovitrampas');
-  if (automatica && previo.ultimaDescargaPrimario && dsActual.fuente === 'primario' &&
+  /* Auto-curación: si lo guardado NO es PRIMARIO_OV (p. ej. quedó el
+     archivo ligero hasta la semana 32) o su semana máxima es menor
+     que la del último PRIMARIO_OV procesado, se fuerza descarga y
+     reproceso aunque el archivo no haya cambiado en Drive. Sin esto,
+     el «sin cambios» dejaba el mapa clavado en la semana 32. */
+  var forzar = dsActual.fuente !== 'primario' ||
+    (previo.maxSemanaPrimario != null &&
+     (dsActual.maxSemana || 0) < previo.maxSemanaPrimario);
+  if (forzar && previo.hash)
+    linea('<p class="aviso">Las lecturas guardadas no son de PRIMARIO_OV ' +
+      '(semana ' + (dsActual.maxSemana || '—') + '); vuelvo a bajar y ' +
+      'procesar PRIMARIO_OV aunque no haya cambiado en Drive.</p>');
+  if (!forzar && automatica && previo.ultimaDescargaPrimario &&
+      dsActual.fuente === 'primario' &&
       Date.now() - Date.parse(previo.ultimaDescargaPrimario) < 12 * 3600000) {
     resumen.omitidos++;
     linea('<p class="t-detalle">PRIMARIO_OV ya revisado en las últimas 12 horas; ' +
@@ -2555,16 +2631,18 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
   var descarga;
   if (window.TableroNative && window.TableroNative.driveFetchFileToCache) {
     descarga = driveNativoArgs('driveFetchFileToCache',
-      [C.urlDescargaDrive(a.id), previo.etag || '', previo.lastModified || '',
-        String(previo.size || 0)],
-      180000, progresoDescarga).then(function (r) {
+      [C.urlDescargaDrive(a.id),
+        forzar ? '' : (previo.etag || ''),
+        forzar ? '' : (previo.lastModified || ''),
+        String(forzar ? 0 : (previo.size || 0))],
+      300000, progresoDescarga).then(function (r) {
       terminarDescarga();
       if (!r.ok) throw new Error('HTTP ' + (r.status || '?') +
         (r.status === 403 || r.status === 404
           ? ' (sin acceso con enlace o archivo no disponible)' : ''));
-      if (r.sinCambios) return { sinCambios: true, meta: r };
+      if (r.sinCambios && !forzar) return { sinCambios: true, meta: r };
       resumen.bajados++;
-      if (previo.hash && r.hash === previo.hash) {
+      if (!forzar && previo.hash && r.hash === previo.hash) {
         if (r.archivo && window.TableroNative.driveDeleteCache)
           window.TableroNative.driveDeleteCache(r.archivo);
         return { sinCambios: true, meta: r };
@@ -2598,7 +2676,9 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
         lastModified: d.meta.lastModified || previo.lastModified || null,
         size: d.meta.size || previo.size || null,
         sync: new Date().toISOString(),
-        ultimaDescargaPrimario: new Date().toISOString()
+        ultimaDescargaPrimario: new Date().toISOString(),
+        maxSemanaPrimario: previo.maxSemanaPrimario != null
+          ? previo.maxSemanaPrimario : null
       };
       linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) +
         ' (no se volvió a procesar).</p>');
@@ -3115,6 +3195,14 @@ function analisisCasos(dengue, sem, porJur, fin) {
   ]);
 }
 function avisoOvitrampas() {
+  var ds = datasetAnio('ovitrampas');
+  if (regs('ovitrampas').length && ds.fuente === 'georreferenciado')
+    return '<div class="aviso"><b>Ojo:</b> el mapa de calor está usando el ' +
+      'archivo georreferenciado, que solo llega a la semana ' +
+      (ds.maxSemana || '—') + '. La fuente buena es <b>PRIMARIO_OV</b> ' +
+      '(semanas más recientes): ve a <b>Importar → Sincronizar carpeta</b> ' +
+      'y espera a que termine de bajar y procesar PRIMARIO_OV; la semana ' +
+      'del mapa se actualizará sola.</div>';
   if (regs('ovitrampas').length) return '';
   return '<div class="aviso"><b>Falta el archivo de ovitrampas con lecturas.</b> ' +
     'El mapa de calor PHMR usa <b>PRIMARIO_OV</b>: la app lo procesa en flujo ' +
@@ -4643,10 +4731,13 @@ function mostrarBienvenida() {
 }
 
 /* ---------- arranque ---------- */
-Promise.all([kvGet('datos'), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv')])
+Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv')])
   .then(function (vals) {
   if (vals[0]) estado.datos = vals[0];
   migrarDatos();
+  /* Migración al guardado por base (v1.9): reescribe en el formato
+     nuevo y borra el valor gigante anterior. */
+  guardarDatos().catch(function () { /* se reintenta al importar */ });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
