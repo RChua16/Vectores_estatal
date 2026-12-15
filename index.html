@@ -77,8 +77,8 @@ p{line-height:1.45}
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Vectores Estatal">
-<link rel="apple-touch-icon" href="icon.svg">
-<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <script>
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   window.addEventListener('load', function () {
@@ -2521,7 +2521,10 @@ function driveNativoArgs(metodo, args, timeoutMs, onProgreso) {
       armarTimer();
       onProgreso(bytes, total);
     };
-    window.TableroNative[metodo].apply(null, args.concat([id]));
+    /* OJO: el receptor debe ser el objeto inyectado; con apply(null, …)
+       Android WebView lanza «Java bridge method can't be invoked on a
+       non-injected object» (error v1.9 en el Motorola de Ruben). */
+    window.TableroNative[metodo].apply(window.TableroNative, args.concat([id]));
   });
 }
 function driveNativo(metodo, url) {
