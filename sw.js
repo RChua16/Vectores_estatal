@@ -1,7 +1,7 @@
 /* Vectores Estatal PWA v1.8 */
 var CACHE = 'vectores-estatal-v1.8';
 var SHELL = ['./', 'index.html', 'manifest.webmanifest',
-             'icon-180.png', 'icon-192.png', 'icon-512.png'];
+             'icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
     return c.addAll(SHELL);
