@@ -338,7 +338,7 @@ function leerXlsx(arrayBuffer, inflateRaw) {
        traen hojas dinámicas/resumen pesadas que nadie lee). Si ningún
        nombre coincide, se parsea todo como respaldo. */
     var HOJAS_USADAS = ['FOLIOS GEORREFERENCIADOS', 'FOLIOS ROCIADOS', 'DESCARGA RC',
-      'DESCARGA RI', 'DENGUE', 'DESCARGA NEB', 'HOJA11', 'DESCARGA ENTO',
+      'DESCARGA RI', 'DENGUE', 'DESCARGA NEB', 'NEBU PLATAFORMA', 'HOJA11', 'DESCARGA ENTO',
       'DESCARGAENTO', 'DESCARGA CL', 'INSEC SEM 49'];
     /* PRIMARIO OV / FORMULAS OV nunca por esta ruta: pesan decenas de MB
        y PRIMARIO_OV se procesa en flujo (procesarPrimarioOv). */
@@ -1199,6 +1199,44 @@ function procNebulizacion(libro) {
       anio: anioValido(campo(o, ['Año', 'Anio', 'ANO'])) || anioDeFecha(fechaISO(campo(o, ['Fecha de intervencion'])))
     });
   });
+  /* Gasto de nebulización desde «NEBU PLATAFORMA» (Ruben, 16/12/2026):
+     hay operativos que usan dos o más folios de insecticida y en esa
+     pestaña vienen reportados de forma individual, un renglón por
+     folio. Es la fuente del gasto/consumo de nebulización; hectáreas,
+     casas y habitantes siguen saliendo de DESCARGA NEB (los de esta
+     hoja no se suman: sería doble conteo). El municipio se vincula
+     por folio de operativo contra DESCARGA NEB. */
+  var gastoNebu = [];
+  var hp = hojaPorNombre(libro, ['NEBU PLATAFORMA', 'Nebu plataforma']);
+  if (hp) {
+    var munPorOperativo = {};
+    out.forEach(function (r) {
+      var k = texto(r.folioOperativo).toLowerCase();
+      if (k && !munPorOperativo[k]) munPorOperativo[k] = r.municipio;
+    });
+    filasAObjetos(hp.rows, 'FolioOperativo').objs.forEach(function (o) {
+      var folioOp = texto(campo(o, ['FolioOperativo', 'Folio del Operativo']));
+      if (!folioOp) return;
+      gastoNebu.push({
+        folioOperativo: folioOp,
+        folioInsecticida: texto(campo(o, ['FolioInsecticida', 'Folio Insecticida'])),
+        insecticida: texto(campo(o, ['Insecticida', 'Insecticida utilizado'])),
+        consumo: num(campo(o, ['InsecticidaConsumido', 'Insecticida consumido'])),
+        haTrabajadas: num(campo(o, ['HectareasTrabajadas', 'Hectareas trabajadas'])),
+        /* ClaveJurisdiccion viene como 4 o como texto '04'. */
+        jur: jur(campo(o, ['ClaveJurisdiccion', 'Jurisdiccion'])) ||
+          (function (v) { var n = parseInt(v, 10);
+            return (n >= 1 && n <= 8) ? n : null; })(
+            campo(o, ['ClaveJurisdiccion'])),
+        municipio: munPorOperativo[folioOp.toLowerCase()] ||
+          ('Municipio ' + texto(campo(o, ['ClaveMunicipio']))),
+        fecha: fechaISO(campo(o, ['FechaIntervencion', 'Fecha de intervencion'])),
+        sem: numOrNull(campo(o, ['Semana', 'Semana Epidemiologica'])),
+        anio: anioValido(campo(o, ['Año', 'Anio', 'ANO'])) ||
+          anioDeFecha(fechaISO(campo(o, ['FechaIntervencion'])))
+      });
+    });
+  }
   var lotes = [];
   var hl = hojaPorNombre(libro, ['Hoja11']);
   if (hl) {
@@ -1216,7 +1254,7 @@ function procNebulizacion(libro) {
       });
     });
   }
-  return { tipo: 'nebulizacion', registros: out, lotes: lotes };
+  return { tipo: 'nebulizacion', registros: out, lotes: lotes, gastoNebu: gastoNebu };
 }
 
 /* --- 5. Estudio entomológico --- */
@@ -2105,7 +2143,8 @@ function consumoReciente(datasets, jurs, semanasVentana) {
       map[k].porActividad[actividad] = (map[k].porActividad[actividad] || 0) + v;
     });
   }
-  add(datasets.nebulizacion, 'Nebulización', 'consumo', 1 / 1000, 'L');
+  add(datasets.gastoNebu && datasets.gastoNebu.length ?
+      datasets.gastoNebu : datasets.nebulizacion, 'Nebulización', 'consumo', 1 / 1000, 'L');
   add(datasets.rc, 'RC', 'gramos', 1 / 1000, 'kg');
   add(datasets.ri, 'RI', 'consumo', 1 / 1000, 'kg');
   add(datasets.larvario, 'Larvario', 'consumo', 1 / 1000, 'kg');
@@ -2193,7 +2232,10 @@ function gastoPorInsecticida(datasets, jurs) {
         fecha: r.fecha || null, sem: r.sem != null ? r.sem : null, jur: r.jur });
     });
   }
-  add(datasets.nebulizacion, 'Nebulización', 'consumo');
+  /* Gasto de nebulización: NEBU PLATAFORMA (folio por folio) si la
+     base la trae; si no, DESCARGA NEB como antes. Nunca ambas. */
+  add(datasets.gastoNebu && datasets.gastoNebu.length ?
+      datasets.gastoNebu : datasets.nebulizacion, 'Nebulización', 'consumo');
   add(datasets.rc, 'RC', 'gramos');
   add(datasets.ri, 'RI', 'consumo');
   add(datasets.larvario, 'Larvario', 'consumo');
@@ -3043,7 +3085,7 @@ function importarItems(items, salida) {
         var entradaDrive = file.idDrive
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (file.idDrive && entradaDrive && entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 5 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 6 && !datosNecesitanReproceso()) {
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
         }
@@ -3107,6 +3149,13 @@ function importarItems(items, salida) {
             }
             estado.datos[r.tipo].anios[anio] = { registros: registros, maxSemana: maxSem,
               fuente: r.fuente || null,
+              /* v2.6: gasto de nebulización folio por folio desde
+                 «NEBU PLATAFORMA», guardado por año junto a los
+                 registros (sin sumar sus ha/casas: doble conteo). */
+              gastoNebu: r.gastoNebu
+                ? r.gastoNebu.filter(function (g) {
+                    return String(g.anio || anio) === String(anio); })
+                : undefined,
               importado: new Date().toISOString(), archivo: file.name };
             cambios++;
             salida.innerHTML += '<p class="ok">' + esc(NOMBRES_TIPO[r.tipo] || r.tipo) +
@@ -3115,7 +3164,7 @@ function importarItems(items, salida) {
         });
         if (file.idDrive)
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 5,
+            { nombre: file.name, hash: paquete.hash, esquema: 6,
               sync: new Date().toISOString() };
       }).catch(function (e) {
         salida.innerHTML += '<p class="alerta">Error con ' + esc(file.name) + ': ' + esc(e.message) + '</p>';
@@ -3123,7 +3172,7 @@ function importarItems(items, salida) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 5;
+    if (cambios) estado.ajustes.esquemaImportacion = 6;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
       /* Datos nuevos: la semana del mapa vuelve a la última con datos
          (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
@@ -3164,6 +3213,10 @@ function datosNecesitanReproceso() {
       /* v2.5: folio del insecticida utilizado (no el de operativo). */
       if (['nebulizacion', 'rc', 'ri', 'larvario'].indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('folioInsecticida' in r); }))
+        falta = true;
+      /* v2.6: gasto de nebulización desde «NEBU PLATAFORMA». */
+      if (tipo === 'nebulizacion' &&
+          !Array.isArray(estado.datos[tipo].anios[anio].gastoNebu))
         falta = true;
     });
   });
@@ -3795,6 +3848,7 @@ function datasetsAnio() {
   var d = {};
   ['dengue','rc','ri','nebulizacion','larvario','entomologico','entomovirologia','ovitrampas','casosGeo']
     .forEach(function (t) { d[t] = regs(t); });
+  d.gastoNebu = datasetAnio('nebulizacion').gastoNebu || null;
   return d;
 }
 function bloqueComponentes() {
@@ -3804,7 +3858,10 @@ function bloqueComponentes() {
       ento = C.filtrar(d.entomologico, jurs);
   var filas = [
     ['Nebulización', fmt(C.suma(neb,'casas')) + ' intervenidas', '—',
-     fmt(C.suma(neb,'habitantes')), fmt(C.suma(neb,'consumo')) + ' (u. base) · ' + fmt(C.suma(neb,'haTrabajadas')) + ' ha'],
+     fmt(C.suma(neb,'habitantes')),
+     fmt(C.suma(d.gastoNebu && d.gastoNebu.length
+       ? C.filtrar(d.gastoNebu, jurs) : neb, 'consumo')) +
+       ' (u. base) · ' + fmt(C.suma(neb,'haTrabajadas')) + ' ha'],
     ['Rociado a caso (RC)', fmt(C.suma(rc,'casas')) + ' rociadas', '—',
      fmt(C.suma(rc,'habitantes')), fmt(C.suma(rc,'gramos')) + ' g'],
     ['Rociado en predios (RI)', fmt(C.suma(ri,'trabajados')) + ' trabajados',
@@ -4150,6 +4207,12 @@ function configRendimiento(clave) {
   return cfgs[clave];
 }
 function bloqueRendimientoComponente(clave) {
+  /* Contenedor propio: al seleccionar semanas se actualiza solo este
+     bloque, sin render completo ni salto de scroll (Ruben, 16/12/2026). */
+  return '<div class="rend-bloque" id="rend-' + clave + '">' +
+    bloqueRendimientoComponenteHtml(clave) + '</div>';
+}
+function bloqueRendimientoComponenteHtml(clave) {
   if (clave === 'ovitrampas') return bloqueRendimientoOvitrampas();
   var cfg = configRendimiento(clave);
   if (!cfg) return '';
@@ -5007,7 +5070,13 @@ function secNebulizacion() {
   var haT = C.suma(neb, 'haTrabajadas'), haP = C.suma(neb, 'haProgramadas');
   var porJur = C.agrupar(neb, function (r) { return r.jur; }, ['haTrabajadas', 'haProgramadas', 'casas', 'habitantes'])
     .sort(function (a, b) { return a.clave - b.clave; });
-  var porIns = C.agrupar(neb, function (r) { return r.insecticida; }, ['consumo', 'haTrabajadas']);
+  /* Gasto folio por folio desde «NEBU PLATAFORMA» si la base la trae
+     (operativos con 2+ folios de insecticida vienen individuales);
+     hectáreas/casas/habitantes siguen de DESCARGA NEB. */
+  var gastoNebu = datasetAnio('nebulizacion').gastoNebu;
+  var filasGasto = gastoNebu && gastoNebu.length
+    ? C.filtrar(gastoNebu, jurs) : neb;
+  var porIns = C.agrupar(filasGasto, function (r) { return r.insecticida; }, ['consumo']);
   var porTipo = C.agrupar(neb, function (r) { return r.tipoNeb; }, ['haTrabajadas']);
   var sem = C.porSemana(neb, ['haTrabajadas']);
   var html = '<h2>Nebulización</h2><div class="rejilla">' +
@@ -5020,7 +5089,9 @@ function secNebulizacion() {
     '<h3>Por jurisdicción</h3>' + tabla(['Jurisdicción', 'Operativos', 'Ha trabajadas', 'Ha programadas', 'Cobertura'],
       porJur.map(function (g) { return [esc(nombreJur(g.clave)), fmt(g.n), fmt(g.haTrabajadas),
         fmt(g.haProgramadas), fmt(pct(g.haTrabajadas, g.haProgramadas), 1) + ' %']; })) +
-    bloqueConsumoDesplegable('Consumo por insecticida', neb, 'consumo',
+    bloqueConsumoDesplegable('Consumo por insecticida' +
+      (gastoNebu && gastoNebu.length ? ' (NEBU PLATAFORMA, folio por folio)' : ''),
+      filasGasto, 'consumo',
       'u. base', function (r) { return r.folioInsecticida; },
       { titulo: 'Ha · folio operativo', valor: function (r) { return fmt(r.haTrabajadas, 1) + ' ha · op. ' + (r.folioOperativo || '—'); } }) +
     '<h3>Por tipo de nebulización</h3>' + tabla(['Tipo', 'Operativos', 'Ha trabajadas'],
@@ -5059,7 +5130,7 @@ function analisisNebulizacion(neb, porJur, porIns, sem, haT, haP) {
         ? '; la más baja con actividad fue la ' + semBaja.sem + ' con ' +
           fmt(semBaja.haTrabajadas) + ' ha (revisa si fue clima, insumos o programación).' : '.') : null,
     topIns ? 'Insecticida principal: <b>' + esc(topIns.clave) + '</b> en ' + fmt(topIns.n) +
-      ' operativos; vigila su existencia en Insumos para que no frene la cobertura.' : null
+      ' folios de insecticida; vigila su existencia en Insumos para que no frene la cobertura.' : null
   ]);
 }
 function secRociado() {
@@ -6602,22 +6673,7 @@ function enlazar() {
   if (capaBase) capaBase.onchange = function () {
     mapaEstado.baseCalles = capaBase.checked; dibujarMapa();
   };
-  $$('[data-rend-semana]').forEach(function (b) {
-    b.onclick = function () {
-      var cont = b.parentElement;
-      var clave = cont.dataset.rendClave;
-      var sem = parseInt(b.dataset.rendSemana, 10);
-      var sel = rendSemanasSel[clave] ||
-        $$('[data-rend-semana]', cont).filter(function (x) {
-          return x.classList.contains('activa');
-        }).map(function (x) { return parseInt(x.dataset.rendSemana, 10); });
-      var i = sel.indexOf(sem);
-      if (i >= 0) sel.splice(i, 1); else sel.push(sem);
-      sel.sort(function (a, b2) { return a - b2; });
-      rendSemanasSel[clave] = sel;
-      render();
-    };
-  });
+  enlazarChipsRendimiento(document);
   $$('[data-ind-periodo]').forEach(function (b) {
     b.onclick = function () { indPeriodo = b.dataset.indPeriodo; render(); };
   });
@@ -6634,6 +6690,37 @@ function enlazar() {
     clearTimeout(semOvi._timer);
     semOvi._timer = setTimeout(programarDibujoMapa, 90);
   };
+}
+/* Chips de semana de rendimiento: actualiza SOLO la tabla del bloque
+   (sin render() completo), conservando la posición de scroll y con
+   una transición discreta de opacidad. */
+function enlazarChipsRendimiento(raiz) {
+  $$('[data-rend-semana]', raiz).forEach(function (b) {
+    b.onclick = function () {
+      var cont = b.parentElement;
+      var clave = cont.dataset.rendClave;
+      var sem = parseInt(b.dataset.rendSemana, 10);
+      var sel = (rendSemanasSel[clave] ||
+        $$('[data-rend-semana]', cont).filter(function (x) {
+          return x.classList.contains('activa');
+        }).map(function (x) { return parseInt(x.dataset.rendSemana, 10); })).slice();
+      var i = sel.indexOf(sem);
+      if (i >= 0) sel.splice(i, 1); else sel.push(sem);
+      sel.sort(function (a, b2) { return a - b2; });
+      rendSemanasSel[clave] = sel;
+      var bloque = document.getElementById('rend-' + clave);
+      if (!bloque) { render(); return; }
+      var scrollY = window.scrollY;
+      bloque.style.transition = 'opacity .12s ease';
+      bloque.style.opacity = '0.35';
+      requestAnimationFrame(function () {
+        bloque.innerHTML = bloqueRendimientoComponenteHtml(clave);
+        enlazarChipsRendimiento(bloque);
+        bloque.style.opacity = '1';
+        if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
+      });
+    };
+  });
 }
 
 /* ---------- bienvenida ---------- */
