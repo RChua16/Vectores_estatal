@@ -1427,6 +1427,9 @@ function procExistencias(libro) {
       presentacion: texto(campo(o, ['PRESENTACIÓN', 'PRESENTACION'])),
       existencia: num(campo(o, ['EXISTENCIA'])),
       lote: texto(campo(o, ['LOTE'])),
+      /* Folio del lote si la base lo trae aparte; si no, el lote
+         mismo es el folio (SEM 49: LOTE trae el folio). */
+      folio: texto(campo(o, ['FOLIO', 'Folio'])),
       caducidad: fechaISO(campo(o, ['CADUCIDAD']))
     });
   });
@@ -2035,28 +2038,43 @@ function planesNebulizacion(hotspotsLista, geometria, areaObjetivoHa, maxPlanes)
 function alertasCaducidad(lotes, existencias, hoyISO, diasAviso, jurs, equivalencias) {
   diasAviso = diasAviso || 90;
   var items = [];
+  /* Un renglón por folio de cada lote (Ruben, 16/12/2026): si el
+     folio/lote viene combinado con «;», coma o salto de línea, se
+     separa y cada folio lleva la existencia registrada. */
+  function foliosDe(valor) {
+    var partes = String(valor || '').split(/[;,\n]+/)
+      .map(function (x) { return x.trim(); }).filter(Boolean);
+    return partes.length ? partes : [''];
+  }
   (existencias || []).forEach(function (e) {
     if (!e.caducidad) return;
     if (e.producto != null) { /* base de existencias importada */
       if (!(e.existencia > 0)) return;
       if (jurs && jurs.indexOf(e.jur) < 0) return;
       var eq = equivalenciaPresentacion(e.presentacion, equivalencias);
-      items.push({ origen: 'existencias', insecticida: e.producto, producto: e.producto,
-        jur: e.jur, lote: e.lote, folio: '', caducidad: e.caducidad,
-        presentacion: e.presentacion, existencia: e.existencia,
-        cantidad: e.existencia,
-        equivalente: eq ? e.existencia * eq.cantidad : null,
-        unidadBase: eq ? eq.unidad : null });
+      foliosDe(e.folio || e.lote).forEach(function (folio) {
+        items.push({ origen: 'existencias', insecticida: e.producto, producto: e.producto,
+          jur: e.jur, lote: e.lote, folio: folio, caducidad: e.caducidad,
+          presentacion: e.presentacion, existencia: e.existencia,
+          cantidad: e.existencia,
+          equivalente: eq ? e.existencia * eq.cantidad : null,
+          unidadBase: eq ? eq.unidad : null });
+      });
     } else {
-      items.push({ origen: 'existencia', insecticida: e.insecticida,
-        lote: e.lote, folio: e.folio, caducidad: e.caducidad, cantidad: e.cantidad,
-        presentacion: e.presentacion });
+      foliosDe(e.folio || e.lote).forEach(function (folio) {
+        items.push({ origen: 'existencia', insecticida: e.insecticida,
+          lote: e.lote, folio: folio, caducidad: e.caducidad, cantidad: e.cantidad,
+          presentacion: e.presentacion });
+      });
     }
   });
   (lotes || []).forEach(function (l) {
     if (l.caducidad && !/BAJA/.test(norm(l.estatus)))
-      items.push({ origen: 'lote', insecticida: l.insecticida, lote: '', folio: l.folio,
-        caducidad: l.caducidad, presentacion: l.presentacion });
+      foliosDe(l.folio).forEach(function (folio) {
+        items.push({ origen: 'lote', insecticida: l.insecticida, lote: l.lote || '',
+          folio: folio, jur: l.jur, caducidad: l.caducidad,
+          presentacion: l.presentacion });
+      });
   });
   return items.map(function (i) {
     i.dias = C.diasEntre(hoyISO, i.caducidad);
@@ -2225,11 +2243,21 @@ function gastoPorInsecticida(datasets, jurs) {
       if (!map[k]) map[k] = { insecticida: nombre, total: 0, porActividad: {}, folios: [] };
       map[k].total += num(r[campoConsumo]);
       map[k].porActividad[actividad] = (map[k].porActividad[actividad] || 0) + num(r[campoConsumo]);
-      map[k].folios.push({ folio: String(folioDe(r, actividad) || '—'),
-        folioOperativo: String(r.folioOperativo || r.folio || r.clave || ''),
-        municipio: r.municipio || '',
-        actividad: actividad, gasto: num(r[campoConsumo]),
-        fecha: r.fecha || null, sem: r.sem != null ? r.sem : null, jur: r.jur });
+      /* Folio individual siempre: si una base vieja trae folios
+         combinados con «;» (DESCARGA NEB sin NEBU PLATAFORMA), se
+         separa en un renglón por folio repartiendo el gasto, para
+         no mostrar combinados; con NEBU PLATAFORMA cada folio ya
+         trae su gasto exacto y esto no se activa. */
+      var foliosInd = String(folioDe(r, actividad) || '—').split(';')
+        .map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!foliosInd.length) foliosInd = ['—'];
+      foliosInd.forEach(function (folioInd) {
+        map[k].folios.push({ folio: folioInd,
+          folioOperativo: String(r.folioOperativo || r.folio || r.clave || ''),
+          municipio: r.municipio || '',
+          actividad: actividad, gasto: num(r[campoConsumo]) / foliosInd.length,
+          fecha: r.fecha || null, sem: r.sem != null ? r.sem : null, jur: r.jur });
+      });
     });
   }
   /* Gasto de nebulización: NEBU PLATAFORMA (folio por folio) si la
@@ -3085,7 +3113,7 @@ function importarItems(items, salida) {
         var entradaDrive = file.idDrive
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (file.idDrive && entradaDrive && entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 6 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 7 && !datosNecesitanReproceso()) {
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
         }
@@ -3164,7 +3192,7 @@ function importarItems(items, salida) {
         });
         if (file.idDrive)
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 6,
+            { nombre: file.name, hash: paquete.hash, esquema: 7,
               sync: new Date().toISOString() };
       }).catch(function (e) {
         salida.innerHTML += '<p class="alerta">Error con ' + esc(file.name) + ': ' + esc(e.message) + '</p>';
@@ -3172,7 +3200,7 @@ function importarItems(items, salida) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 6;
+    if (cambios) estado.ajustes.esquemaImportacion = 7;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
       /* Datos nuevos: la semana del mapa vuelve a la última con datos
          (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
@@ -3214,10 +3242,16 @@ function datosNecesitanReproceso() {
       if (['nebulizacion', 'rc', 'ri', 'larvario'].indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('folioInsecticida' in r); }))
         falta = true;
-      /* v2.6: gasto de nebulización desde «NEBU PLATAFORMA». */
-      if (tipo === 'nebulizacion' &&
-          !Array.isArray(estado.datos[tipo].anios[anio].gastoNebu))
-        falta = true;
+      /* v2.6/v2.7: gasto de nebulización desde «NEBU PLATAFORMA»,
+         folio individual. Si lo guardado no lo trae (o viene vacío o
+         con folios combinados), reprocesar aunque Drive no cambie. */
+      if (tipo === 'nebulizacion') {
+        var gn = estado.datos[tipo].anios[anio].gastoNebu;
+        if (!Array.isArray(gn) || !gn.length ||
+            gn.some(function (g) {
+              return String(g.folioInsecticida || '').indexOf(';') >= 0; }))
+          falta = true;
+      }
     });
   });
   return falta;
@@ -5429,8 +5463,12 @@ function htmlSemaforoCaducidad(dias) {
 }
 function secInsumos() {
   var jurs = jursActivas();
-  var datasets = { nebulizacion: regs('nebulizacion'), rc: regs('rc'),
-    ri: regs('ri'), larvario: regs('larvario') };
+  /* v2.7: Insumos también toma el gasto de nebulización de
+     «NEBU PLATAFORMA» (folio individual); sin esto caía a DESCARGA NEB
+     y los folios salían combinados con punto y coma. */
+  var datasets = { nebulizacion: regs('nebulizacion'),
+    gastoNebu: datasetAnio('nebulizacion').gastoNebu || null,
+    rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario') };
   var gasto = C.gastoPorInsecticida(datasets, jurs);
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(365);
@@ -5580,18 +5618,33 @@ function secInsumos() {
     '<span><i style="background:#f9a825"></i>amarillo: 6 a 12 meses</span>' +
     '<span><i style="background:#ef6c00"></i>naranja: menos de 6 meses</span>' +
     '<span><i style="background:#c62828"></i>rojo: vencido</span></div>' +
-    (todosLotes.length ? tabla(['Semáforo', 'Existencia', 'Producto', 'Jur.', 'Lote/Folio', 'Caducidad', 'Días'],
+    '<p class="t-detalle">Un renglón por folio de cada lote, con su ' +
+    'existencia en presentaciones.</p>' +
+    (todosLotes.length ? tabla(['Jur.', 'Lote/Folio', 'Existencia', 'Caducidad', 'Días', 'Producto'],
       todosLotes.map(function (a) {
         var s = C.semaforoCaducidad(a.dias);
+        var existencia = a.existencia != null
+          ? '<b>' + fmtDec(a.existencia, 3) + ' ' +
+            esc(C.etiquetaPresentacion(a.presentacion)) + '</b>' +
+            (a.equivalente != null && a.unidadBase && a.unidadBase !== 'piezas'
+              ? '<br><span class="t-detalle">≈ ' +
+                fmtDec(a.equivalente, a.equivalente < 10 ? 2 : 0) + ' ' +
+                esc(a.unidadBase) + '</span>' : '')
+          : (a.cantidad != null
+              ? fmtDec(a.cantidad, 3) + ' ' + esc(a.presentacion || '') : '—');
         return { clase: 'cad-' + s.clase, celdas: [
-          htmlSemaforoCaducidad(a.dias),
-          a.existencia != null
-            ? fmtExistencia(a.existencia, a.presentacion, a.equivalente, a.unidadBase)
-            : (a.cantidad != null ? fmtDec(a.cantidad, 3) + ' ' + esc(a.presentacion || '') : '—'),
-          esc(a.insecticida), a.jur ? fmt(a.jur) : '—', esc(a.lote || a.folio || '—'),
+          a.jur ? fmt(a.jur) : '—',
+          esc(a.folio || a.lote || '—') +
+            (a.lote && a.folio && a.lote !== a.folio
+              ? '<br><span class="t-detalle">lote ' + esc(a.lote) + '</span>' : ''),
+          existencia,
           esc(a.caducidad),
-          '<b style="color:' + s.color + '">' +
-            (a.dias < 0 ? 'caducado hace ' + fmt(-a.dias) : fmt(a.dias)) + '</b>'] };
+          '<span class="punto-cad" style="background:' + s.color + '"></span>' +
+            '<b style="color:' + s.color + '">' +
+            (a.dias < 0 ? 'caducado hace ' + fmt(-a.dias) : fmt(a.dias)) + '</b>',
+          esc(a.insecticida) +
+            (a.presentacion
+              ? '<br><span class="t-detalle">' + esc(a.presentacion) + '</span>' : '')] };
       })) : '<p>Sin lotes con caducidad (los lotes históricos dados de baja y las existencias en cero no cuentan).</p>');
   return html;
 }
@@ -5670,7 +5723,9 @@ function secAnalisis() {
 function insumosPorTerminarse(jurs) {
   var resumen = C.resumenExistencias(existenciasActuales(), jurs,
     estado.ajustes.equivalencias,
-    { nebulizacion: regs('nebulizacion'), rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario') });
+    { nebulizacion: regs('nebulizacion'),
+      gastoNebu: datasetAnio('nebulizacion').gastoNebu || null,
+      rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario') });
   var cortos = resumen.filter(function (g) {
     return g.semanasRestantes != null && g.semanasRestantes < 12;
   });
