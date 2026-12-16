@@ -1084,6 +1084,7 @@ function procRC(libro) {
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
       sector: texto(campo(o, ['Sector'])), manzana: texto(campo(o, ['Manzana'])),
       insecticida: texto(campo(o, ['Nombre del insecticida'])),
+      folioInsecticida: texto(campo(o, ['Folio Insecticida', 'FolioInsecticida'])),
       fecha: fechaISO(campo(o, ['Fecha de rociado'])),
       casaCaso: texto(campo(o, ['Casa del caso probable'])),
       habitantes: num(campo(o, ['Habitantes protegidos'])),
@@ -1122,6 +1123,7 @@ function procRI(libro) {
       renuentes: num(campo(o, ['Renuentes'])), deshabitados: num(campo(o, ['Deshabitados'])),
       revisados: num(campo(o, ['Revisados'])),
       insecticida: texto(campo(o, ['Nombre quimico del insecticida', 'Descripción Insecticida'])),
+      folioInsecticida: texto(campo(o, ['Folio Insecticida', 'FolioInsecticida'])),
       consumo: num(campo(o, ['Insecticida consumido'])),
       sem: numOrNull(campo(o, ['Semana Epidemiologica'])),
       anio: anioValido(campo(o, ['Anio', 'Año', 'ANO'])) || anioDeFecha(fechaISO(campo(o, ['Fecha de rociado']))),
@@ -1186,6 +1188,7 @@ function procNebulizacion(libro) {
       haProgramadas: num(campo(o, ['Hectareas programadas'])),
       haTrabajadas: num(campo(o, ['Hectareas trabajadas'])),
       insecticida: texto(campo(o, ['Insecticida utilizado'])),
+      folioInsecticida: texto(campo(o, ['Folio Insecticida', 'FolioInsecticida'])),
       consumo: num(campo(o, ['Insecticida consumido'])),
       casas: num(campo(o, ['Casas intervenidas'])),
       habitantes: num(campo(o, ['Habitantes protegidos'])),
@@ -1316,6 +1319,7 @@ function procLarvario(libro) {
       depEliminados: num(campo(o, ['Depositos Eliminados'])),
       depRevisados: num(campo(o, ['Depositos Revisados'])),
       insecticida: texto(campo(o, ['Insecticida'])),
+      folioInsecticida: texto(campo(o, ['Folio Insecticida', 'FolioInsecticida'])),
       consumo: num(campo(o, ['Larvicida Consumido'])),
       unidad: texto(campo(o, ['Unidad'])),
       rfcOperador: rfcOperador(campo(o, ['Aplicativo', 'RFC Operadores', 'RFC del Operador'])),
@@ -2169,8 +2173,10 @@ function semaforoCaducidad(dias) {
    16/12/2026: al tocar el insecticida se despliegan los folios). */
 function gastoPorInsecticida(datasets, jurs) {
   var map = {};
+  /* El folio que pide Ruben es el del insecticida utilizado
+     (columna «Folio Insecticida»), no el de operativo (16/12/2026). */
   function folioDe(r, actividad) {
-    return r.folioOperativo || r.folio || r.clave || '';
+    return r.folioInsecticida || '';
   }
   function add(registros, actividad, campoConsumo) {
     filtrar(registros, jurs).forEach(function (r) {
@@ -2181,6 +2187,8 @@ function gastoPorInsecticida(datasets, jurs) {
       map[k].total += num(r[campoConsumo]);
       map[k].porActividad[actividad] = (map[k].porActividad[actividad] || 0) + num(r[campoConsumo]);
       map[k].folios.push({ folio: String(folioDe(r, actividad) || '—'),
+        folioOperativo: String(r.folioOperativo || r.folio || r.clave || ''),
+        municipio: r.municipio || '',
         actividad: actividad, gasto: num(r[campoConsumo]),
         fecha: r.fecha || null, sem: r.sem != null ? r.sem : null, jur: r.jur });
     });
@@ -3035,7 +3043,7 @@ function importarItems(items, salida) {
         var entradaDrive = file.idDrive
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (file.idDrive && entradaDrive && entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 4 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 5 && !datosNecesitanReproceso()) {
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
         }
@@ -3107,7 +3115,7 @@ function importarItems(items, salida) {
         });
         if (file.idDrive)
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 4,
+            { nombre: file.name, hash: paquete.hash, esquema: 5,
               sync: new Date().toISOString() };
       }).catch(function (e) {
         salida.innerHTML += '<p class="alerta">Error con ' + esc(file.name) + ': ' + esc(e.message) + '</p>';
@@ -3115,7 +3123,7 @@ function importarItems(items, salida) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 4;
+    if (cambios) estado.ajustes.esquemaImportacion = 5;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
       /* Datos nuevos: la semana del mapa vuelve a la última con datos
          (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
@@ -3152,6 +3160,10 @@ function datosNecesitanReproceso() {
         falta = true;
       if (tiposRfc.indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('rfcOperador' in r); }))
+        falta = true;
+      /* v2.5: folio del insecticida utilizado (no el de operativo). */
+      if (['nebulizacion', 'rc', 'ri', 'larvario'].indexOf(tipo) >= 0 &&
+          regsAnio.some(function (r) { return !('folioInsecticida' in r); }))
         falta = true;
     });
   });
@@ -4958,9 +4970,14 @@ function bloqueConsumoDesplegable(titulo, registros, campoGasto, unidad, folioFn
   var lista = Object.keys(porIns).map(function (k) { return porIns[k]; })
     .sort(function (a, b) { return b.total - a.total; });
   if (!lista.length) return '<h3>' + esc(titulo) + '</h3><p>Sin consumo registrado.</p>';
+  var conFolioIns = (registros || []).filter(function (r) {
+    return r.folioInsecticida; }).length;
   return '<h3>' + esc(titulo) + '</h3>' +
     '<p class="t-detalle">Toca un insecticida para desplegar los folios ' +
-    'gastados/utilizados con su gasto correspondiente.</p>' +
+    'del insecticida utilizado con su gasto correspondiente.</p>' +
+    (!conFolioIns
+      ? '<p class="alerta">Esta base no trae folio del insecticida en los ' +
+        'registros guardados; sincroniza una vez para reprocesarla.</p>' : '') +
     lista.map(function (g) {
       var filas = g.filas.slice().sort(function (a, b) {
         return (b[campoGasto] || 0) - (a[campoGasto] || 0);
@@ -4968,7 +4985,7 @@ function bloqueConsumoDesplegable(titulo, registros, campoGasto, unidad, folioFn
       return '<details class="desplegable"><summary><b>' + esc(g.nombre) +
         '</b> · ' + fmt(g.filas.length) + ' folio(s) · gasto ' +
         fmt(g.total, 1) + ' ' + esc(unidad) + '</summary>' +
-        tabla(['Folio', 'Fecha', 'Sem.', 'Jur.', 'Municipio', 'Gasto' +
+        tabla(['Folio insecticida', 'Fecha', 'Sem.', 'Jur.', 'Municipio', 'Gasto' +
             (extraFn ? ' · ' + extraFn.titulo : '')],
           filas.slice(0, 200).map(function (r) {
             return [esc(folioFn(r) || '—'), esc(r.fecha || '—'),
@@ -5004,8 +5021,8 @@ function secNebulizacion() {
       porJur.map(function (g) { return [esc(nombreJur(g.clave)), fmt(g.n), fmt(g.haTrabajadas),
         fmt(g.haProgramadas), fmt(pct(g.haTrabajadas, g.haProgramadas), 1) + ' %']; })) +
     bloqueConsumoDesplegable('Consumo por insecticida', neb, 'consumo',
-      'u. base', function (r) { return r.folioOperativo; },
-      { titulo: 'Ha', valor: function (r) { return fmt(r.haTrabajadas, 1) + ' ha'; } }) +
+      'u. base', function (r) { return r.folioInsecticida; },
+      { titulo: 'Ha · folio operativo', valor: function (r) { return fmt(r.haTrabajadas, 1) + ' ha · op. ' + (r.folioOperativo || '—'); } }) +
     '<h3>Por tipo de nebulización</h3>' + tabla(['Tipo', 'Operativos', 'Ha trabajadas'],
       porTipo.map(function (g) { return [esc(g.clave), fmt(g.n), fmt(g.haTrabajadas)]; }));
   html += bloqueRendimientoComponente('nebulizacion');
@@ -5074,11 +5091,11 @@ function secRociado() {
     '<h3>Casa del caso probable</h3>' + tabla(['Estado', 'Casos'],
       casa.map(function (g) { return [esc(g.clave), fmt(g.n)]; })) +
     bloqueConsumoDesplegable('Consumo RC por insecticida', rc, 'gramos', 'g',
-      function (r) { return r.folio; },
-      { titulo: 'Casas', valor: function (r) { return fmt(r.casas) + ' casas'; } }) +
+      function (r) { return r.folioInsecticida; },
+      { titulo: 'Casas · folio caso', valor: function (r) { return fmt(r.casas) + ' casas · caso ' + (r.folio || '—'); } }) +
     bloqueConsumoDesplegable('Consumo RI por insecticida', ri, 'consumo', 'g',
-      function (r) { return r.folioOperativo; },
-      { titulo: 'Trabajados', valor: function (r) { return fmt(r.trabajados) + ' predios'; } }) +
+      function (r) { return r.folioInsecticida; },
+      { titulo: 'Trabajados · folio operativo', valor: function (r) { return fmt(r.trabajados) + ' predios · op. ' + (r.folioOperativo || '—'); } }) +
     '<h3>RI por tipo de predio</h3>' + tabla(['Predio', 'Operativos', 'Programados', 'Trabajados', 'Cerrados', 'Renuentes'],
       predios.map(function (g) { return [esc(g.clave), fmt(g.n), fmt(g.programadas),
         fmt(g.trabajados), fmt(g.cerrados), fmt(g.renuentes)]; })) +
@@ -5164,9 +5181,9 @@ function secLarvario() {
       porJur.map(function (g) { return [esc(nombreJur(g.clave)), fmt(g.n), fmt(g.casasRevisadas),
         fmt(g.casasCerradas), fmt(g.casasRenuentes)]; })) +
     bloqueConsumoDesplegable('Consumo de larvicida', lar, 'consumo', 'u. base',
-      function (r) { return r.clave; },
-      { titulo: 'Casas trab.', valor: function (r) {
-          return fmt(r.casasTrabajadas) + ' casas'; } });
+      function (r) { return r.folioInsecticida; },
+      { titulo: 'Casas trab. · clave', valor: function (r) {
+          return fmt(r.casasTrabajadas) + ' casas · ' + (r.clave || '—'); } });
   html += bloqueRendimientoComponente('larvario');
   setTimeout(function () {
     barrasTocable('g-lar', sem.map(function (s) { return s.sem; }),
@@ -5448,18 +5465,19 @@ function secInsumos() {
   /* --- gasto y captura manual (v1) --- */
   html += '<h3>Gasto por insecticida (año, tus jurisdicciones)</h3>' +
     '<p class="t-detalle">Toca un insecticida para desplegar los folios ' +
-    'gastados/utilizados con su gasto correspondiente.</p>' +
+    'del insecticida utilizado con su gasto correspondiente.</p>' +
     (gasto.length ? gasto.map(function (g) {
       return '<details class="desplegable"><summary><b>' + esc(g.insecticida) +
         '</b> · gasto total ' + fmt(g.total) + ' · ' +
         esc(Object.keys(g.porActividad).map(function (a) {
           return a + ': ' + fmt(g.porActividad[a]);
         }).join(' · ')) + '</summary>' +
-        tabla(['Folio', 'Actividad', 'Fecha', 'Sem.', 'Jur.', 'Gasto'],
+        tabla(['Folio insecticida', 'Actividad', 'Fecha', 'Sem.', 'Jur.', 'Municipio', 'Gasto · folio operativo'],
           (g.folios || []).slice(0, 200).map(function (f) {
             return [esc(f.folio), esc(f.actividad), esc(f.fecha || '—'),
               f.sem != null ? fmt(f.sem) : '—', f.jur ? fmt(f.jur) : '—',
-              fmt(f.gasto, 1)];
+              esc(f.municipio || '—'),
+              fmt(f.gasto, 1) + (f.folioOperativo ? ' · op. ' + esc(f.folioOperativo) : '')];
           })) +
         ((g.folios || []).length > 200
           ? '<p class="t-detalle">Mostrando los 200 folios de mayor gasto de ' +
