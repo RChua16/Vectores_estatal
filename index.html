@@ -5955,6 +5955,29 @@ function comparativa(actual, anterior) {
       ' vs ' + anterior };
 }
 
+/* Georreferenciación de casos por jurisdicción (v3.9, gráfica estilo
+   la de Ruben): SI/NO salen de la columna CANTIDAD de la matriz
+   georreferenciada; S/R no entra en la gráfica (como en su imagen)
+   pero se cuenta aparte. pct = SI de SI+NO. */
+function georreferenciacionPorJur(registros) {
+  var filas = [];
+  for (var j = 1; j <= 8; j++)
+    filas.push({ jur: j, si: 0, no: 0, sr: 0, total: 0, pct: null });
+  (registros || []).forEach(function (c) {
+    if (!c.jur || c.jur < 1 || c.jur > 8) return;
+    var f = filas[c.jur - 1];
+    f.total++;
+    var g = String(c.geo || '').toUpperCase();
+    if (g === 'SI') f.si++;
+    else if (g === 'NO') f.no++;
+    else f.sr++;
+  });
+  filas.forEach(function (f) {
+    f.pct = (f.si + f.no) ? f.si / (f.si + f.no) * 100 : null;
+  });
+  return filas;
+}
+
 C.rendimientoPorSemana = rendimientoPorSemana; C.semanaDeRegistro = semanaDeRegistro;
 C.periodoDeSemana = periodoDeSemana; C.agruparPorPeriodo = agruparPorPeriodo;
 C.lecturaOvitrampas = lecturaOvitrampas;
@@ -5972,6 +5995,7 @@ C.envolventeConvexa = envolventeConvexa; C.perimetroPlan = perimetroPlan;
 C.generarKML = generarKML; C.buscarFolio = buscarFolio;
 C.basesViejas = basesViejas; C.textoResumenDia = textoResumenDia;
 C.rutaCercania = rutaCercania; C.comparativa = comparativa;
+C.georreferenciacionPorJur = georreferenciacionPorJur;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>/* Vectores Estatal — interfaz. Datos locales (IndexedDB), sin servidor. */
@@ -9754,6 +9778,133 @@ function centroMunicipio(nombre) {
 /* puntos: [{lon, lat, municipio, sem, etiqueta}] ya con filtro de
    insecticida aplicado por la sección. Filtros del mapa: municipio
    y semana. Burbujas agregadas por cercanía con conteo. */
+
+/* ---------- v3.9: zoom y capas en mapas de acciones y georref ----------
+   Ruben pidió zoom a las áreas trabajadas (Nebulización, Control
+   Larvario, Rociados) con capas de sector, manzana y fondo de
+   calles tipo Google Maps (tiles OpenStreetMap, Google no permite
+   incrustar los suyos sin llave; enlace a Google Maps aparte). */
+function estadoCapasMapa(f) {
+  if (f.capaSectores == null) f.capaSectores = true;
+  if (f.capaManzanas == null) f.capaManzanas = true;
+  if (f.capaBase == null) f.capaBase = false;
+  return f;
+}
+function controlesCapasZoom(clave, f) {
+  estadoCapasMapa(f);
+  return '<label><input type="checkbox" data-capa-mapa="' + clave +
+    ':capaSectores"' + (f.capaSectores ? ' checked' : '') +
+    '> Sectores</label>' +
+    '<label><input type="checkbox" data-capa-mapa="' + clave +
+    ':capaManzanas"' + (f.capaManzanas ? ' checked' : '') +
+    '> Manzanas (al acercar)</label>' +
+    '<label><input type="checkbox" data-capa-mapa="' + clave +
+    ':capaBase"' + (f.capaBase ? ' checked' : '') +
+    '> Fondo de calles tipo Google Maps (en línea)</label>' +
+    '<span style="display:inline-flex;gap:6px">' +
+    '<button class="btn-mini" data-zoom-mapa="' + clave +
+    ':mas" aria-label="Acercar">＋ Zoom</button>' +
+    '<button class="btn-mini" data-zoom-mapa="' + clave +
+    ':menos" aria-label="Alejar">－</button>' +
+    '<button class="btn-mini" data-zoom-mapa="' + clave +
+    ':reset">Ver todo</button></span>' +
+    '<span class="t-detalle">Pellizca o arrastra el mapa para ' +
+    'acercar y moverte.</span>';
+}
+function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs) {
+  if (!window.TV_GEOMETRIA_SECCIONES) return 0;
+  var secciones = C.decodificarGeometriaSecciones(
+    window.TV_GEOMETRIA_SECCIONES);
+  var dibujadas = 0;
+  ctx.strokeStyle = 'rgba(21,101,192,0.75)'; ctx.lineWidth = 1.1;
+  secciones.forEach(function (sec) {
+    if (jurs && sec.jur && jurs.indexOf(sec.jur) < 0) return;
+    var ex = X(sec.centro[0]), ey = Y(sec.centro[1]);
+    if (ex < -400 || ex > w + 400 || ey < -400 || ey > h + 400) return;
+    trazarManzana(ctx, X, Y, sec);
+    ctx.fillStyle = 'rgba(21,101,192,0.05)'; ctx.fill();
+    ctx.stroke();
+    dibujadas++;
+    if (escala > 2500 && ex > 0 && ex < w && ey > 0 && ey < h) {
+      ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center';
+      var txt = String(sec.seccion);
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(ex - ctx.measureText(txt).width / 2 - 3, ey - 8,
+        ctx.measureText(txt).width + 6, 15);
+      ctx.fillStyle = '#0d47a1';
+      ctx.fillText(txt, ex, ey + 3);
+      ctx.textAlign = 'left';
+    }
+  });
+  return dibujadas;
+}
+function dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy) {
+  if (escala <= 6000) return 0;
+  var vistaLon0 = cx - (w / 2) / escala, vistaLon1 = cx + (w / 2) / escala;
+  var vistaLat0 = cy - (h / 2) / escala, vistaLat1 = cy + (h / 2) / escala;
+  var enVista = manzanasEnVista(vistaLon0, vistaLat0, vistaLon1,
+    vistaLat1, 4000);
+  ctx.strokeStyle = 'rgba(84,110,122,0.55)'; ctx.lineWidth = 0.7;
+  enVista.forEach(function (m) { trazarManzana(ctx, X, Y, m); ctx.stroke(); });
+  return enVista.length;
+}
+/* Zoom/pan con pellizco, arrastre y rueda sobre un canvas de mapa;
+   el estado de vista vive en el objeto f (escala/cx/cy). */
+function enlazarZoomMapa(canvas, f, redibujar) {
+  if (!canvas || canvas._zoomEnlazado) return;
+  canvas._zoomEnlazado = true;
+  var ultimoDist = 0, ultimoCentro = null;
+  canvas.style.touchAction = 'none';
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    var proj = canvas._proj;
+    if (!proj) return;
+    var pts = Array.prototype.map.call(e.touches, function (t) {
+      return { x: t.clientX, y: t.clientY }; });
+    if (pts.length === 1 && ultimoCentro) {
+      f.escala = proj.escala;
+      f.cx = proj.cx - (pts[0].x - ultimoCentro.x) / proj.escala;
+      f.cy = proj.cy + (pts[0].y - ultimoCentro.y) / proj.escala;
+      redibujar();
+    } else if (pts.length === 2) {
+      var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (ultimoDist) {
+        f.escala = Math.min(200000, Math.max(40,
+          proj.escala * dist / ultimoDist));
+        f.cx = proj.cx; f.cy = proj.cy;
+        redibujar();
+      }
+      ultimoDist = dist;
+    }
+    ultimoCentro = pts[0];
+  }, { passive: false });
+  canvas.addEventListener('touchend', function () {
+    ultimoDist = 0; ultimoCentro = null;
+  });
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var proj = canvas._proj;
+    if (!proj) return;
+    f.escala = Math.min(200000, Math.max(40,
+      proj.escala * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    f.cx = proj.cx; f.cy = proj.cy;
+    redibujar();
+  }, { passive: false });
+}
+function aplicarZoomMapa(clave, accion) {
+  var f = clave === 'georref' ? filtroGeorref
+    : (filtroAcciones[clave] || (filtroAcciones[clave] = {}));
+  var canvas = clave === 'georref' ? $('#mapa-georref')
+    : $('#mapa-acciones-' + clave);
+  if (accion === 'reset') { f.escala = null; f.cx = null; f.cy = null; }
+  else if (canvas && canvas._proj) {
+    f.escala = Math.min(200000, Math.max(40, canvas._proj.escala *
+      (accion === 'mas' ? 1.6 : 1 / 1.6)));
+    f.cx = canvas._proj.cx; f.cy = canvas._proj.cy;
+  }
+  if (canvas && canvas._redibujar) canvas._redibujar();
+}
+
 function bloqueMapaAcciones(clave, titulo, puntos, color) {
   var f = filtroAcciones[clave] || (filtroAcciones[clave] = {});
   var municipios = {}, semanas = {};
@@ -9786,7 +9937,8 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
     ' acciones en el mapa' +
     (filtroInsecticida[clave] ? ' · insecticida: <b>' +
       esc(filtroInsecticida[clave]) + '</b>' : '') +
-    '. Burbuja más grande = más acciones en la zona.</span></div>' +
+    '. Burbuja más grande = más acciones en la zona.</span>' +
+    controlesCapasZoom(clave, f) + '</div>' +
     '<canvas id="mapa-acciones-' + clave + '" class="mapa-acciones"></canvas>' +
     '<p>' + botonDescargaGrafica('mapa-acciones-' + clave,
       'Mapa de acciones: ' + titulo) + '</p>';
@@ -9820,8 +9972,14 @@ function dibujarMapaAcciones(clave, puntos, color) {
   if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
   var escala = Math.min(w / (maxLon - minLon), h / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
+  estadoCapasMapa(f);
+  if (f.escala) { escala = f.escala; cx = f.cx; cy = f.cy; }
   function X(lon) { return w / 2 + (lon - cx) * escala; }
   function Y(lat) { return h / 2 - (lat - cy) * escala; }
+  canvas._proj = { escala: escala, cx: cx, cy: cy, w: w, h: h };
+  enlazarZoomMapa(canvas, f, function () {
+    dibujarMapaAcciones(clave, puntos, color); });
+  if (f.capaBase) dibujarTilesBase(ctx, X, Y, escala, w, h);
   var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
     '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
   var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
@@ -9838,13 +9996,18 @@ function dibujarMapaAcciones(clave, puntos, color) {
       ctx.closePath();
     });
     ctx.fillStyle = activa ? coloresJur[(p.j - 1) % 8] : '#e0e0e0';
-    ctx.globalAlpha = activa ? 0.55 : 0.3; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.globalAlpha = f.capaBase ? (activa ? 0.18 : 0.1)
+      : (activa ? 0.55 : 0.3);
+    ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.6; ctx.stroke();
   });
+  if (f.capaSectores) dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs);
+  if (f.capaManzanas) dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
   /* agregación en cuadrícula de pantalla */
   var celdas = {};
   puntos.forEach(function (p) {
-    var gx = Math.round(X(p.lon) / 16), gy = Math.round(Y(p.lat) / 16);
+    var celdaPx = escala > 3000 ? 8 : 16;
+    var gx = Math.round(X(p.lon) / celdaPx), gy = Math.round(Y(p.lat) / celdaPx);
     var k = gx + ',' + gy;
     if (!celdas[k]) celdas[k] = { lon: p.lon, lat: p.lat, n: 0 };
     celdas[k].n++;
@@ -11565,6 +11728,281 @@ function bloqueIndicadoresTrimestrales() {
     'que les piden. Localidades distintas trabajadas en el trimestre.</p>' +
     tabla(['Indicador', 'Avance', 'Meta', 'Estado', 'Nota'], filas);
 }
+
+/* ---------- v3.9: georreferenciación de casos ----------
+   Gráfica estilo la imagen de Ruben (barras SI azul / NO rojo por
+   jurisdicción 1-8 con número sobre cada barra), porcentaje por
+   jurisdicción, lista de NO georreferenciados con folio VEC_ID y
+   colonia para corregirlos, y mapa de coordenadas con filtros por
+   diagnóstico y semana, capas y exportar KML. Sin datos personales. */
+var filtroGeorref = { diag: '', semana: '', capaSectores: true,
+  capaManzanas: true, capaBase: false, escala: null, cx: null, cy: null };
+function categoriaDiagGeorref(c, denguePorFolio) {
+  var d = denguePorFolio[c.folio] || {};
+  var txt = C.norm(c.diag && c.diag !== 'OTROS' && c.diag !== '0'
+    ? c.diag : (d.diagFinal && /DENGUE/.test(C.norm(d.diagFinal))
+      ? d.diagFinal : d.diagProbable));
+  if (/GRAVE/.test(txt) && !/NO GRAVE/.test(txt)) return 'grave';
+  if (/ALARMA/.test(txt)) return 'alarma';
+  if (/DENGUE/.test(txt)) return 'no grave';
+  return 'otros';
+}
+function puntosGeorref() {
+  var denguePorFolio = {};
+  regs('dengue').forEach(function (c) { denguePorFolio[c.folio] = c; });
+  return C.filtrar(regs('casosGeo'), jursActivas())
+    .filter(function (c) { return c.lon != null && c.lat != null; })
+    .map(function (c) {
+      var d = denguePorFolio[c.folio] || {};
+      return { folio: c.folio, lon: c.lon, lat: c.lat, jur: c.jur,
+        sem: c.sem != null ? c.sem : d.sem,
+        diag: categoriaDiagGeorref(c, denguePorFolio),
+        colonia: d.colonia || '', municipio: d.municipio || '' };
+    });
+}
+function puntosGeorrefFiltrados() {
+  return puntosGeorref().filter(function (pt) {
+    return (!filtroGeorref.diag || pt.diag === filtroGeorref.diag) &&
+      (!filtroGeorref.semana || +pt.sem === +filtroGeorref.semana);
+  });
+}
+function dibujarGraficaGeorref(canvas, filas, anio) {
+  if (!canvas) return;
+  canvas._redibujar = function () {
+    dibujarGraficaGeorref(canvas, filas, anio); };
+  var dpr = window.devicePixelRatio || 1;
+  var w = canvas.clientWidth, h = canvas.clientHeight || 300;
+  if (!w) return;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  var ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#111111'; ctx.textAlign = 'center';
+  ctx.font = 'bold ' + Math.max(13, Math.min(20, w / 26)) + 'px sans-serif';
+  ctx.fillText('GEORREFERENCIACIÓN DE CASOS ' + anio, w / 2, 24);
+  var izq = 42, der = 58, arriba = 44, abajo = 30;
+  var ancho = w - izq - der, alto = h - arriba - abajo;
+  var max = 1;
+  filas.forEach(function (f) { max = Math.max(max, f.si, f.no); });
+  var techo = Math.ceil(max / 100) * 100 || 100;
+  ctx.font = '11px sans-serif';
+  for (var v = 0; v <= techo; v += 100) {
+    var y = arriba + alto - alto * v / techo;
+    ctx.strokeStyle = v === 0 ? '#666666' : '#c9c9c9';
+    ctx.beginPath(); ctx.moveTo(izq, y); ctx.lineTo(izq + ancho, y);
+    ctx.stroke();
+    ctx.fillStyle = '#333333'; ctx.textAlign = 'right';
+    ctx.fillText(String(v), izq - 6, y + 4);
+  }
+  var bw = ancho / filas.length;
+  filas.forEach(function (f, i) {
+    var x0 = izq + i * bw;
+    [['si', '#4f81bd'], ['no', '#c0504d']].forEach(function (par, si2) {
+      var val = f[par[0]];
+      var bh = alto * val / techo;
+      var bx = x0 + bw * 0.16 + si2 * bw * 0.34;
+      ctx.fillStyle = par[1];
+      ctx.fillRect(bx, arriba + alto - bh, bw * 0.32, Math.max(bh, val ? 2 : 0));
+      if (val > 0) {
+        ctx.fillStyle = '#111111'; ctx.textAlign = 'center';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(fmt(val), bx + bw * 0.16, arriba + alto - bh - 5);
+      }
+    });
+    ctx.fillStyle = '#111111'; ctx.textAlign = 'center';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(String(f.jur), x0 + bw / 2, arriba + alto + 20);
+  });
+  /* leyenda SI / NO a la derecha, como la imagen */
+  var lx = izq + ancho + 10, ly = arriba + alto / 2 - 16;
+  ctx.textAlign = 'left'; ctx.font = '12px sans-serif';
+  ctx.fillStyle = '#4f81bd'; ctx.fillRect(lx, ly - 10, 12, 12);
+  ctx.fillStyle = '#111111'; ctx.fillText('SI', lx + 17, ly);
+  ctx.fillStyle = '#c0504d'; ctx.fillRect(lx, ly + 12, 12, 12);
+  ctx.fillStyle = '#111111'; ctx.fillText('NO', lx + 17, ly + 22);
+  ctx.textAlign = 'left';
+}
+function dibujarMapaGeorref() {
+  var canvas = $('#mapa-georref');
+  if (!canvas) return;
+  canvas._redibujar = dibujarMapaGeorref;
+  var puntos = puntosGeorrefFiltrados();
+  var jurs = jursActivas();
+  var dpr = window.devicePixelRatio || 1;
+  var w = canvas.clientWidth, h = canvas.clientHeight || 340;
+  if (!w) return;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  var ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#eef3f1'; ctx.fillRect(0, 0, w, h);
+  var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
+  POLIGONOS.filter(function (pp) {
+    return !jurs || jurs.indexOf(pp.j) >= 0;
+  }).forEach(function (pp) { pp.r.forEach(function (ring) {
+    ring.forEach(function (pt) {
+      if (pt[0] < minLon) minLon = pt[0]; if (pt[0] > maxLon) maxLon = pt[0];
+      if (pt[1] < minLat) minLat = pt[1]; if (pt[1] > maxLat) maxLat = pt[1];
+    }); }); });
+  if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
+  var escala = Math.min(w / (maxLon - minLon), h / (maxLat - minLat)) * 0.96;
+  var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
+  if (filtroGeorref.escala) {
+    escala = filtroGeorref.escala; cx = filtroGeorref.cx; cy = filtroGeorref.cy;
+  }
+  function X(lon) { return w / 2 + (lon - cx) * escala; }
+  function Y(lat) { return h / 2 - (lat - cy) * escala; }
+  canvas._proj = { escala: escala, cx: cx, cy: cy, w: w, h: h };
+  enlazarZoomMapa(canvas, filtroGeorref, dibujarMapaGeorref);
+  if (filtroGeorref.capaBase) dibujarTilesBase(ctx, X, Y, escala, w, h);
+  var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
+    '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
+  var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
+  POLIGONOS.forEach(function (pp) {
+    var activa = !jurs || jurs.indexOf(pp.j) >= 0;
+    ctx.beginPath();
+    pp.r.forEach(function (ring) {
+      for (var i = 0; i < ring.length; i += paso) {
+        var pt = ring[i];
+        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
+        else ctx.lineTo(X(pt[0]), Y(pt[1]));
+      }
+      ctx.closePath();
+    });
+    ctx.fillStyle = activa ? coloresJur[(pp.j - 1) % 8] : '#e0e0e0';
+    ctx.globalAlpha = filtroGeorref.capaBase ? (activa ? 0.18 : 0.1)
+      : (activa ? 0.5 : 0.3);
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.6; ctx.stroke();
+  });
+  if (filtroGeorref.capaSectores)
+    dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs);
+  if (filtroGeorref.capaManzanas)
+    dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
+  var coloresDiag = { grave: '#b71c1c', alarma: '#ef6c00',
+    'no grave': '#f9a825', otros: '#78909c' };
+  puntos.forEach(function (pt) {
+    var x = X(pt.lon), y = Y(pt.lat);
+    if (x < -6 || x > w + 6 || y < -6 || y > h + 6) return;
+    ctx.beginPath(); ctx.arc(x, y, escala > 3000 ? 4 : 3, 0, 7);
+    ctx.fillStyle = coloresDiag[pt.diag] || '#78909c';
+    ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.7; ctx.stroke();
+  });
+  if (!puntos.length) {
+    ctx.fillStyle = '#5a6b72'; ctx.font = '13px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('Sin casos con coordenadas para estos filtros.', w / 2, h / 2);
+    ctx.textAlign = 'left';
+  }
+  var info = $('#mapa-georref-info');
+  if (info) info.textContent = fmt(puntos.length) +
+    ' casos con coordenadas en el mapa' +
+    (filtroGeorref.diag ? ' · diagnóstico: ' + filtroGeorref.diag : '') +
+    (filtroGeorref.semana ? ' · semana ' + filtroGeorref.semana : '') +
+    '. Rojo grave, naranja alarma, amarillo no grave.';
+}
+function descargarKMLGeorref() {
+  var puntos = puntosGeorrefFiltrados();
+  if (!puntos.length) {
+    alert('No hay puntos para exportar con estos filtros.');
+    return;
+  }
+  var kml = C.generarKML([{ nombre: 'Casos georreferenciados',
+    placemarks: puntos.map(function (pt) {
+      return { nombre: 'Folio ' + pt.folio, puntos: [[pt.lon, pt.lat]],
+        descripcion: 'Jurisdicción ' + pt.jur + ' · ' + pt.diag +
+          (pt.sem != null ? ' · semana ' + pt.sem : '') +
+          (pt.colonia ? ' · ' + pt.colonia : '') +
+          (pt.municipio ? ' · ' + pt.municipio : '') };
+    }) }], 'Vectores Estatal · casos georreferenciados ' +
+    C.fechaHoyLocal());
+  var nombre = 'vectores-casos-georreferenciados-' +
+    C.fechaHoyLocal() + '.kml';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    var b64 = btoa(unescape(encodeURIComponent(kml)));
+    alert(window.TableroNative.guardarArchivo(b64, nombre,
+      'application/vnd.google-earth.kml+xml'));
+    return;
+  }
+  var blob = new Blob([kml],
+    { type: 'application/vnd.google-earth.kml+xml' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+function bloqueGeorreferenciacion() {
+  var geoTodos = regs('casosGeo');
+  if (!geoTodos.length) return '';
+  var anio = anioActivo();
+  var filas = C.georreferenciacionPorJur(geoTodos);
+  var totalSi = filas.reduce(function (a, f) { return a + f.si; }, 0);
+  var totalNo = filas.reduce(function (a, f) { return a + f.no; }, 0);
+  var totalSr = filas.reduce(function (a, f) { return a + f.sr; }, 0);
+  var denguePorFolio = {};
+  regs('dengue').forEach(function (c) { denguePorFolio[c.folio] = c; });
+  var noGeo = C.filtrar(geoTodos, jursActivas())
+    .filter(function (c) { return String(c.geo || '').toUpperCase() === 'NO'; })
+    .sort(function (a, b) { return (a.jur - b.jur) ||
+      String(a.folio).localeCompare(String(b.folio)); });
+  var semanas = {};
+  puntosGeorref().forEach(function (pt) {
+    if (pt.sem != null) semanas[pt.sem] = true; });
+  var listaSem = Object.keys(semanas).map(Number)
+    .sort(function (a, b) { return a - b; });
+  var html = '<h3>Georreferenciación de casos ' + anio + '</h3>' +
+    '<p class="t-detalle">Estatal, por jurisdicción: <b>' + fmt(totalSi) +
+    ' SI</b> y <b>' + fmt(totalNo) + ' NO</b> georreferenciados' +
+    (totalSr ? ' (' + fmt(totalSr) + ' S/R no entran en la gráfica)' : '') +
+    '.</p>' +
+    envolverGrafica('g-georref', 'grafica-alta',
+      'Georreferenciación de casos ' + anio) +
+    tabla(['Jurisdicción', 'SI', 'NO', '% georreferenciado'],
+      filas.map(function (f) {
+        return [esc(nombreJur(f.jur)), fmt(f.si), fmt(f.no),
+          f.pct == null ? '—' : fmt(f.pct, 1) + ' %'];
+      })) +
+    '<h3>Casos NO georreferenciados para corregir (' +
+    fmt(noGeo.length) + ')</h3>' +
+    (noGeo.length
+      ? tabla(['Folio VEC_ID', 'Jur.', 'Municipio', 'Colonia'],
+          noGeo.map(function (c) {
+            var d = denguePorFolio[c.folio] || {};
+            return [esc(c.folio), fmt(c.jur), esc(d.municipio || '—'),
+              esc(d.colonia || '—')];
+          }))
+      : '<p>Sin casos NO georreferenciados en tus jurisdicciones. 🎉</p>') +
+    '<h3>Mapa de coordenadas de casos</h3>' +
+    '<div class="controles">' +
+    '<label>Diagnóstico <select data-filtro-georref="diag">' +
+    '<option value="">Todos</option>' +
+    [['grave', 'Grave'], ['alarma', 'Con alarma'],
+     ['no grave', 'No grave'], ['otros', 'Otros']].map(function (op) {
+      return '<option value="' + op[0] + '"' +
+        (filtroGeorref.diag === op[0] ? ' selected' : '') + '>' +
+        op[1] + '</option>';
+    }).join('') + '</select></label>' +
+    '<label>Semana <select data-filtro-georref="semana">' +
+    '<option value="">Todas</option>' + listaSem.map(function (sem) {
+      return '<option value="' + sem + '"' +
+        (+filtroGeorref.semana === sem ? ' selected' : '') +
+        '>Semana ' + sem + '</option>';
+    }).join('') + '</select></label>' +
+    controlesCapasZoom('georref', filtroGeorref) +
+    '<button class="btn-mini" id="descargar-kml-georref">' +
+    '⬇ Descargar KML (Earth/QGIS)</button></div>' +
+    '<canvas id="mapa-georref" class="mapa-acciones"></canvas>' +
+    '<div id="mapa-georref-info" class="t-detalle"></div>' +
+    '<p>' + botonDescargaGrafica('mapa-georref',
+      'Mapa de coordenadas de casos') + '</p>';
+  setTimeout(function () {
+    dibujarGraficaGeorref($('#g-georref'), filas, anio);
+    dibujarMapaGeorref();
+    var btn = $('#descargar-kml-georref');
+    if (btn) btn.onclick = descargarKMLGeorref;
+  }, 30);
+  return html;
+}
+
 function secIndicadores() {
   var jurs = jursActivas();
   var dengue = C.filtrar(regs('dengue'), jurs);
@@ -11611,6 +12049,7 @@ function secIndicadores() {
     '<h3>Indicadores por jurisdicción</h3>' +
     tabla(['Jurisdicción', 'Probables', 'Confirmados', '% geo', 'RC ≤72 h',
       'Cob. neb.', 'Cob. larvario', 'ICP', 'Breteau', 'PHMR', 'Pools +/pend.'], filas) +
+    bloqueGeorreferenciacion() +
     bloqueIndicadoresNuevos() +
     bloqueComponentes() + bloqueRendimientos(true) + bloqueGuias();
   return html;
@@ -12166,6 +12605,29 @@ function enlazar() {
       if (!filtroAcciones[partes[0]]) filtroAcciones[partes[0]] = {};
       filtroAcciones[partes[0]][partes[1]] = sel.value;
       render();
+    };
+  });
+  $$('[data-capa-mapa]').forEach(function (chk) {
+    chk.onchange = function () {
+      var partes = chk.dataset.capaMapa.split(':');
+      var f = partes[0] === 'georref' ? filtroGeorref
+        : (filtroAcciones[partes[0]] || (filtroAcciones[partes[0]] = {}));
+      f[partes[1]] = chk.checked;
+      var canvas = partes[0] === 'georref' ? $('#mapa-georref')
+        : $('#mapa-acciones-' + partes[0]);
+      if (canvas && canvas._redibujar) canvas._redibujar();
+    };
+  });
+  $$('[data-zoom-mapa]').forEach(function (b) {
+    b.onclick = function () {
+      var partes = b.dataset.zoomMapa.split(':');
+      aplicarZoomMapa(partes[0], partes[1]);
+    };
+  });
+  $$('[data-filtro-georref]').forEach(function (sel) {
+    sel.onchange = function () {
+      filtroGeorref[sel.dataset.filtroGeorref] = sel.value;
+      dibujarMapaGeorref();
     };
   });
   $$('[data-ind-periodo]').forEach(function (b) {
