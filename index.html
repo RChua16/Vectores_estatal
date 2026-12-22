@@ -5241,6 +5241,115 @@ function casosNuevosDelDia(anteriores, nuevos, jurs, hoyISO, yaNotificados) {
       (!jurs || jurs.indexOf(c.jur) >= 0);
   });
 }
+/* Notificación SINAVE general v3.1 (Ruben, 22/12/2026): resumen
+   ESTATAL de la descarga de hoy contra la anterior: casos nuevos
+   notificados (folios que no venían) y confirmados nuevos
+   (diagnóstico final confirmado que antes no estaba confirmado),
+   sin filtrar a las jurisdicciones del usuario y también en cero.
+   Solo conteos operativos por padecimiento/jurisdicción; nunca datos
+   personales. Ojo: a las 6:45 la descarga trae notificaciones de
+   ayer, por eso se cuenta el cambio entre descargas y no solo
+   fNotif = hoy. */
+function esConfirmadoFinal(c) {
+  var d = norm((c && c.diagFinal) || '');
+  if (!d || /^(OTROS|PENDIENTE|SIN DIAGNOSTICO|EN ESTUDIO)$/.test(d) ||
+      /DESCART|NEGATIVO|NO ES CASO/.test(d)) return false;
+  if (/CONFIRMADO/.test(d)) return true;
+  var p = norm((c && c.padecimiento) || '');
+  if (/ZIKA/.test(p)) return /ZIKA/.test(d);
+  if (/CHIK/.test(p)) return /CHIKUNGUNYA|CHIKV/.test(d);
+  return /^DENGUE (NO GRAVE|CON SIGNOS DE ALARMA|GRAVE)$/.test(d) ||
+    /^(DNG|DCSA|DG)$/.test(d);
+}
+function llaveCasoSinave(c) {
+  return norm((c && c.padecimiento) || 'Dengue') + ':' +
+    ((c && c.folio) || '');
+}
+function cambiosSinave(anteriores, nuevos) {
+  var prev = {};
+  (anteriores || []).forEach(function (c) { prev[llaveCasoSinave(c)] = c; });
+  var casosNuevos = [], confirmadosNuevos = [];
+  (nuevos || []).forEach(function (c) {
+    var a = prev[llaveCasoSinave(c)];
+    if (!a) casosNuevos.push(c);
+    if (esConfirmadoFinal(c) && !esConfirmadoFinal(a))
+      confirmadosNuevos.push(c);
+  });
+  return { nuevos: casosNuevos, confirmados: confirmadosNuevos };
+}
+function conteoCambiosSinave(casos) {
+  var nombres = ['Dengue', 'Zika', 'Chikungunya'];
+  var porPadecimiento = {}, porJur = {}, sinJurisdiccion = 0;
+  nombres.forEach(function (n) {
+    porPadecimiento[n] = { total: 0, porJur: {} };
+    for (var j = 1; j <= 8; j++) porPadecimiento[n].porJur[j] = 0;
+  });
+  for (var jj = 1; jj <= 8; jj++) porJur[jj] = 0;
+  (casos || []).forEach(function (c) {
+    var p = norm(c.padecimiento || '');
+    var nombre = /ZIKA/.test(p) ? 'Zika'
+      : (/CHIK/.test(p) ? 'Chikungunya' : 'Dengue');
+    porPadecimiento[nombre].total++;
+    if (c.jur >= 1 && c.jur <= 8) {
+      porJur[c.jur]++;
+      porPadecimiento[nombre].porJur[c.jur]++;
+    } else sinJurisdiccion++;
+  });
+  return { total: (casos || []).length,
+    porPadecimiento: porPadecimiento, porJur: porJur,
+    sinJurisdiccion: sinJurisdiccion };
+}
+function resumenCambiosSinave(nuevos, confirmados) {
+  return { nuevos: conteoCambiosSinave(nuevos),
+    confirmados: conteoCambiosSinave(confirmados) };
+}
+/* Compatibilidad: conteo de notificados en una fecha (resumen diario
+   guardado); la notificación de la mañana usa cambios entre
+   descargas, arriba. */
+function resumenSinaveEstatalDia(casos, hoyISO) {
+  hoyISO = hoyISO || fechaHoyLocal();
+  var delDia = (casos || []).filter(function (c) {
+    return (c.fNotif || c.fCaptura) === hoyISO;
+  });
+  var r = conteoCambiosSinave(delDia);
+  r.fecha = hoyISO;
+  return r;
+}
+function textoNotificacionSinaveGeneral(resumen) {
+  resumen = resumen || resumenCambiosSinave([], []);
+  var nombres = ['Dengue', 'Zika', 'Chikungunya'];
+  function conteos(g) {
+    return nombres.map(function (n) {
+      return n + ' ' + ((g.porPadecimiento[n] || {}).total || 0);
+    }).join(' · ');
+  }
+  function porJur(g) {
+    var partes = [];
+    for (var j = 1; j <= 8; j++)
+      partes.push('JS' + j + ' ' + (g.porJur[j] || 0));
+    if (g.sinJurisdiccion)
+      partes.push('sin jurisdicción ' + g.sinJurisdiccion);
+    return partes.join(' · ');
+  }
+  var n = resumen.nuevos, c = resumen.confirmados;
+  if (!n.total && !c.total) {
+    return { titulo: 'SINAVE hoy: sin casos nuevos ni confirmados ' +
+        'nuevos en el estado',
+      cuerpo: 'Resumen general estatal de la descarga SINAVE de hoy: ' +
+        'casos nuevos notificados ' + conteos(n) +
+        '; confirmados nuevos ' + conteos(c) +
+        '. Sin casos nuevos hoy. Detalle en SINAVE.' };
+  }
+  return { titulo: 'SINAVE hoy: ' + n.total +
+      (n.total === 1 ? ' caso nuevo' : ' casos nuevos') + ' y ' +
+      c.total + (c.total === 1 ? ' confirmado nuevo' :
+        ' confirmados nuevos') + ' en el estado',
+    cuerpo: ['Casos nuevos notificados: ' + conteos(n),
+      'Por jurisdicción (nuevos): ' + porJur(n),
+      'Confirmados nuevos: ' + conteos(c),
+      'Por jurisdicción (confirmados): ' + porJur(c),
+      'Detalle en SINAVE.'].join('\n') };
+}
 function textoNotificacionCasos(casos) {
   var lista = (casos || []).slice().sort(function (a, b) {
     return String(a.padecimiento || 'Dengue').localeCompare(String(b.padecimiento || 'Dengue')) ||
@@ -5268,6 +5377,11 @@ C.casosNotificadosDia = casosNotificadosDia;
 C.fechaHoyLocal = fechaHoyLocal;
 C.casosNuevosDelDia = casosNuevosDelDia;
 C.textoNotificacionCasos = textoNotificacionCasos;
+C.resumenSinaveEstatalDia = resumenSinaveEstatalDia;
+C.esConfirmadoFinal = esConfirmadoFinal;
+C.cambiosSinave = cambiosSinave;
+C.resumenCambiosSinave = resumenCambiosSinave;
+C.textoNotificacionSinaveGeneral = textoNotificacionSinaveGeneral;
 C.clasificarDiagFinal = clasificarDiagFinal;
 C.donaDiagnosticos = donaDiagnosticos;
 C.atencionPorJurisdiccion = atencionPorJurisdiccion;
@@ -5634,7 +5748,10 @@ var estado = {
     driveArchivos: {}, driveUltimaSync: null, driveUltimoError: '', rendimientos: null,
     esquemaImportacion: 1, llaveIA: '', modeloIA: 'gemini-3.5-flash-lite',
     equiposFuncionalesPct: null, syncManana: true,
-    sinaveNotificados: { fecha: '', llaves: [] } },
+    sinaveNotificados: { fecha: '', llaves: [] },
+    sinaveResumenNotificado: '',
+    sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
+    sinaveUltimoResumen: null },
   versionDatos: 0,
   catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
   existencias: [],
@@ -5685,9 +5802,18 @@ function pendActual(jurs, anio) {
     regs('rc', anio), jurs);
 }
 function casosSinaveRecientes() {
-  var sinave = regsRecientes('sinaveDengue').concat(regsRecientes('zika'),
-    regsRecientes('chikungunya'));
+  var sinave = casosSinaveDescargaRecientes();
   return sinave.length ? sinave : regsRecientes('dengue');
+}
+/* Solo descargas SINAVE (sin respaldo a la base Dengue): el resumen
+   general de la mañana no debe salir de una base que puede ir atrás. */
+function casosSinaveDescargaRecientes() {
+  return regsRecientes('sinaveDengue').concat(regsRecientes('zika'),
+    regsRecientes('chikungunya'));
+}
+function hayDescargasSinaveCompletas() {
+  return !!(regsRecientes('sinaveDengue').length &&
+    regsRecientes('zika').length && regsRecientes('chikungunya').length);
 }
 var MODO_SYNC_FONDO = /[?&]syncFondo=1/.test(location.search || '');
 /* Existencias: foto actual; se usa el año más reciente importado. */
@@ -5854,10 +5980,13 @@ function esPWAInstalada() {
 }
 function resumenDiario() {
   var jurs = jursActivas();
-  var dia = C.casosNotificadosDia(casosSinaveRecientes(), jurs);
+  var sinave = C.resumenSinaveEstatalDia(casosSinaveRecientes());
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'), jurs);
   var alertas = alertasActuales(90).length;
-  return 'Casos notificados hoy: ' + dia.hoy.length +
+  return 'SINAVE estatal hoy: ' + sinave.total +
+    ' (Dengue ' + sinave.porPadecimiento.Dengue.total +
+    ' · Zika ' + sinave.porPadecimiento.Zika.total +
+    ' · Chikungunya ' + sinave.porPadecimiento.Chikungunya.total + ')' +
     ' · Pendientes de rociado (sin ningún reporte): ' + pend.pendientes.length +
     ' (' + pend.vencidos.length + ' pasaron 72 h sin reporte, ' +
     pend.porVencer.length + ' por cumplirlas; los trabajados fuera de 72 h ' +
@@ -6085,37 +6214,97 @@ function importarPrimarioOv(file, salida) {
       return 1;
     });
 }
-/* Casos nuevos del día detectados durante una importación/sincronización:
-   se acumulan (Dengue+Zika+Chikungunya pueden venir en 3 archivos) y se
-   notifica una sola vez con folios y colonia (Ruben, 21/12/2026). */
-var _casosNuevosDiaPendientes = [];
-function registrarCasosNuevosDia(anteriores, registros) {
-  var hoy = C.fechaHoyLocal();
-  var avisados = (estado.ajustes.sinaveNotificados &&
-    estado.ajustes.sinaveNotificados.fecha === hoy)
-    ? estado.ajustes.sinaveNotificados.llaves : [];
-  var nuevos = C.casosNuevosDelDia(anteriores, registros, jursActivas(), hoy,
-    avisados.concat(_casosNuevosDiaPendientes.map(function (c) {
-      return (c.padecimiento || 'Dengue') + ':' + c.folio; })));
-  _casosNuevosDiaPendientes = _casosNuevosDiaPendientes.concat(nuevos);
-  return nuevos;
+/* Resumen SINAVE general diario (v3.1, Ruben 22/12/2026): tras
+   sincronizar/importar SINAVE se notifica UNA vez al día el cambio
+   ESTATAL de la descarga contra la anterior: casos nuevos
+   notificados (folios que no venían) y confirmados nuevos
+   (diagnóstico final confirmado que antes no lo estaba), con
+   desglose por padecimiento/jurisdicción, aunque sea cero. No se
+   filtra a las jurisdicciones del usuario y no lleva datos
+   personales. Los cambios se acumulan en ajustes al importar cada
+   archivo, así una sincronización incompleta no pierde el conteo
+   y el reintento no lo duplica. */
+function todosRegsTipo(tipo) {
+  var out = [];
+  Object.keys((estado.datos[tipo] || {}).anios || {}).forEach(function (a) {
+    out = out.concat(estado.datos[tipo].anios[a].registros || []);
+  });
+  return out;
 }
-function notificarCasosNuevosDia() {
-  if (!_casosNuevosDiaPendientes.length) return;
-  var casos = _casosNuevosDiaPendientes;
-  _casosNuevosDiaPendientes = [];
+function cambiosPendientesSinave() {
+  var p = estado.ajustes.sinaveCambiosPendientes || {};
+  return { nuevos: p.nuevos || [], confirmados: p.confirmados || [] };
+}
+function registrarCambiosSinave(previos, registros) {
+  /* Primera descarga de un padecimiento: línea base, no son miles
+     de casos "nuevos". */
+  if (!previos.length) return { nuevos: [], confirmados: [] };
+  var cambios = C.cambiosSinave(previos, registros);
+  var pend = cambiosPendientesSinave();
+  function fusionar(lista, entrantes) {
+    var porLlave = {};
+    lista.forEach(function (c) {
+      porLlave[(c.padecimiento || '') + ':' + c.folio] = c;
+    });
+    entrantes.forEach(function (c) {
+      porLlave[(c.padecimiento || '') + ':' + c.folio] = {
+        folio: c.folio, padecimiento: c.padecimiento || 'Dengue',
+        jur: c.jur || null, fNotif: c.fNotif || c.fCaptura || null,
+        diagFinal: c.diagFinal || '' };
+    });
+    return Object.keys(porLlave).map(function (k) { return porLlave[k]; });
+  }
+  estado.ajustes.sinaveCambiosPendientes = {
+    nuevos: fusionar(pend.nuevos, cambios.nuevos),
+    confirmados: fusionar(pend.confirmados, cambios.confirmados) };
+  return cambios;
+}
+var _resumenSinaveEnCurso = false;
+function notificarResumenSinaveDiario(forzar) {
+  if (!estado.ajustes.notificaciones) return Promise.resolve(false);
   var hoy = C.fechaHoyLocal();
-  var previas = (estado.ajustes.sinaveNotificados &&
-    estado.ajustes.sinaveNotificados.fecha === hoy)
-    ? estado.ajustes.sinaveNotificados.llaves : [];
-  estado.ajustes.sinaveNotificados = { fecha: hoy, llaves: previas.concat(
-    casos.map(function (c) { return (c.padecimiento || 'Dengue') + ':' + c.folio; })) };
-  var texto = C.textoNotificacionCasos(casos);
+  if (_resumenSinaveEnCurso) return Promise.resolve(false);
+  if (!forzar && estado.ajustes.sinaveResumenNotificado === hoy)
+    return Promise.resolve(false);
+  if (!hayDescargasSinaveCompletas()) return Promise.resolve(false);
+  var nativo = !!(window.TableroNative && window.TableroNative.notify);
+  if (!nativo && !(window.Notification &&
+      Notification.permission === 'granted'))
+    return Promise.resolve(false);
+  var pend = cambiosPendientesSinave();
+  var ultimo = estado.ajustes.sinaveUltimoResumen;
+  /* Botón «Ver notificación de hoy» tras ya notificar: repite el
+     resumen guardado de hoy, no un cero engañoso. */
+  var usarUltimo = forzar && !pend.nuevos.length &&
+    !pend.confirmados.length && ultimo && ultimo.fecha === hoy;
+  var nuevos = usarUltimo ? (ultimo.nuevos || []) : pend.nuevos;
+  var confirmados = usarUltimo ? (ultimo.confirmados || [])
+    : pend.confirmados;
+  _resumenSinaveEnCurso = true;
+  var texto = C.textoNotificacionSinaveGeneral(
+    C.resumenCambiosSinave(nuevos, confirmados));
   notificar(texto.titulo, texto.cuerpo, 10);
+  if (!usarUltimo) {
+    estado.ajustes.sinaveResumenNotificado = hoy;
+    estado.ajustes.sinaveUltimoResumen = { fecha: hoy, nuevos: nuevos,
+      confirmados: confirmados };
+    estado.ajustes.sinaveCambiosPendientes =
+      { nuevos: [], confirmados: [] };
+  }
+  return guardarAjustes().then(function () {
+    _resumenSinaveEnCurso = false;
+    return true;
+  }, function () {
+    _resumenSinaveEnCurso = false;
+    return true;
+  });
 }
-function importarItems(items, salida) {
+function importarItems(items, salida, opciones) {
+  opciones = opciones || {};
   var cadena = Promise.resolve();
   var cambios = 0;
+  var sinaveImportado = false, sinaveSinCambios = false, erroresSinave = 0;
+  importarItems.ultimoSinaveOk = false;
   items.forEach(function (file) {
     cadena = cadena.then(function () {
       salida.innerHTML += '<p>Procesando <b>' + esc(file.name) + '</b>…</p>';
@@ -6135,6 +6324,7 @@ function importarItems(items, salida) {
       return Promise.resolve(typeof file.arrayBuffer === 'function'
         ? file.arrayBuffer() : file.arrayBuffer).then(function (ab) {
         if (ab.byteLength > 25 * 1024 * 1024) {
+          if (C.esArchivoSinave(file.name)) erroresSinave++;
           salida.innerHTML += '<p class="alerta"><b>' + esc(file.name) + '</b> pesa ' +
             fmt(ab.byteLength / 1048576, 0) + ' MB: demasiado grande para procesarlo en el ' +
             'teléfono sin trabar la app. Se omitió; el resto sigue.' +
@@ -6153,8 +6343,10 @@ function importarItems(items, salida) {
            aunque las bases sí traen la información completa. */
         var entradaDrive = file.idDrive
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
-        if (file.idDrive && entradaDrive && entradaDrive.hash === hash &&
+        if (!opciones.forzar && file.idDrive && entradaDrive &&
+            entradaDrive.hash === hash &&
             (entradaDrive.esquema || 1) >= 7 && !datosNecesitanReproceso()) {
+          if (C.esArchivoSinave(file.name)) sinaveSinCambios = true;
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
         }
@@ -6188,26 +6380,28 @@ function importarItems(items, salida) {
         var resultados = paquete.resultados ||
           C.procesarLibro(paquete.libro, file.name);
         if (!resultados.length) {
+          if (C.esArchivoSinave(file.name)) erroresSinave++;
           salida.innerHTML += '<p class="alerta">No reconocí ninguna base en ' + esc(file.name) + '.</p>';
           return;
         }
         resultados.forEach(function (r) {
+          if (['sinaveDengue', 'zika', 'chikungunya'].indexOf(r.tipo) >= 0) {
+            sinaveImportado = true;
+            var cambiosSinave = registrarCambiosSinave(
+              todosRegsTipo(r.tipo), r.registros);
+            salida.innerHTML += '<p class="ok"><b>' +
+              cambiosSinave.nuevos.length + ' caso(s) nuevo(s) y ' +
+              cambiosSinave.confirmados.length +
+              ' confirmado(s) nuevo(s) en el estado</b> en ' +
+              esc(NOMBRES_TIPO[r.tipo] || r.tipo) +
+              ' contra la descarga anterior.</p>';
+          }
           var porAnio = C.agruparPorAnio(r.registros, r.anioArchivo);
           if (!estado.datos[r.tipo]) estado.datos[r.tipo] = { anios: {} };
           if (!estado.datos[r.tipo].anios) estado.datos[r.tipo].anios = {};
           if (r.lotes) estado.datos[r.tipo].lotes = r.lotes;
           Object.keys(porAnio).sort().forEach(function (anio) {
             var registros = porAnio[anio];
-            if (['sinaveDengue', 'zika', 'chikungunya'].indexOf(r.tipo) >= 0) {
-              /* Dataset separado: no se toca la base Dengue ni su
-                 parte de Rociados/plataforma (pendientes intactos). */
-              var nuevosDia = registrarCasosNuevosDia(regs(r.tipo, +anio), registros);
-              if (nuevosDia.length)
-                salida.innerHTML += '<p class="ok"><b>' + nuevosDia.length +
-                  ' caso(s) nuevo(s) notificado(s) hoy</b> de ' +
-                  esc(NOMBRES_TIPO[r.tipo] || r.tipo) +
-                  ' en tus jurisdicciones.</p>';
-            }
             var maxSem = r.maxSemana || null;
             if (r.tipo === 'ovitrampas') {
               maxSem = 0;
@@ -6257,21 +6451,32 @@ function importarItems(items, salida) {
             { nombre: file.name, hash: paquete.hash, esquema: 7,
               sync: new Date().toISOString() };
       }).catch(function (e) {
+        if (C.esArchivoSinave(file.name)) erroresSinave++;
         salida.innerHTML += '<p class="alerta">Error con ' + esc(file.name) + ': ' + esc(e.message) + '</p>';
       });
     });
   });
   return cadena.then(function () {
     if (cambios) estado.ajustes.esquemaImportacion = 7;
+    importarItems.ultimoSinaveOk =
+      (sinaveImportado || sinaveSinCambios) && !erroresSinave;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
       /* Datos nuevos: la semana del mapa vuelve a la última con datos
          (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
       if (cambios && typeof mapaEstado !== 'undefined')
         mapaEstado.semanaManual = false;
-      notificarCasosNuevosDia();
       actualizarResumenNativo();
       revisarAlertasInsumos(true);
       revisarPendientesRC(true);
+      /* Importación manual: el resumen general sale al terminar el
+         lote completo (los 3 padecimientos ya en el teléfono). En
+         sincronización Drive lo dispara sincronizarDrive al final,
+         no archivo por archivo. */
+      if (opciones.notificarResumenSinave && sinaveImportado &&
+          !erroresSinave)
+        return notificarResumenSinaveDiario().then(function () {
+          return cambios;
+        });
       return cambios;
     }, function (e) {
       salida.innerHTML += '<p class="alerta"><b>No se pudieron guardar los datos ' +
@@ -6321,7 +6526,8 @@ function datosNecesitanReproceso() {
 }
 function importarArchivos(files, salida) {
   mostrarCargando('Importando bases…');
-  return importarItems(Array.prototype.slice.call(files), salida)
+  return importarItems(Array.prototype.slice.call(files), salida,
+    { notificarResumenSinave: true })
     .then(function () { ocultarCargando(); render(); },
           function () { ocultarCargando(); render(); });
 }
@@ -6547,7 +6753,17 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
       esc(e.message) + '. Sigo con los demás.</p>');
   });
 }
-function sincronizarDrive(salida, automatica) {
+var _syncSinaveOk = false;
+var _syncSinaveCambiosImportados = 0;
+var _syncSinaveFechaMaxima = null;
+function fechaArchivoSinave(nombre) {
+  var m = String(nombre || '').match(/(\d{2})-(\d{2})-(20\d{2})/);
+  if (m) return m[3] + '-' + m[2] + '-' + m[1];
+  m = String(nombre || '').match(/(20\d{2})-(\d{2})-(\d{2})/);
+  return m ? m[0] : null;
+}
+function sincronizarDrive(salida, automatica, opciones) {
+  opciones = opciones || {};
   /* Dos carpetas: bases (Excel, incl. base Dengue intacta) y descargas
      SINAVE (.rar/.txt) en su propia carpeta (Ruben, 21/12/2026). */
   if (sincronizandoDrive) {
@@ -6558,6 +6774,9 @@ function sincronizarDrive(salida, automatica) {
     return Promise.resolve(0);
   }
   sincronizandoDrive = true;
+  _syncSinaveOk = false;
+  _syncSinaveCambiosImportados = 0;
+  _syncSinaveFechaMaxima = null;
   if (!automatica) mostrarCargando('Sincronizando carpetas de Drive…');
   var totalCambios = 0;
   return sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida, automatica, false)
@@ -6565,24 +6784,43 @@ function sincronizarDrive(salida, automatica) {
       totalCambios += c || 0;
       if ((estado.ajustes.carpetaSinave || '').trim())
         return sincronizarUnaCarpeta(estado.ajustes.carpetaSinave, salida,
-          automatica, true);
+          automatica, true, opciones);
       return 0;
     }).then(function (c) {
       totalCambios += c || 0;
-      sincronizandoDrive = false;
-      if (!automatica) ocultarCargando();
-      else if (totalCambios && !MODO_SYNC_FONDO) render();
-      return totalCambios;
+      /* Resumen general SINAVE diario: solo tras sincronizar bien la
+         carpeta SINAVE completa de hoy; una vez al día aunque sea
+         cero. Al abrir antes de que llegue la descarga no se consume
+         el aviso del día. */
+      var pendSinave = cambiosPendientesSinave();
+      var ahora = new Date();
+      var minutos = ahora.getHours() * 60 + ahora.getMinutes();
+      var puedeAvisar = _syncSinaveOk &&
+        (opciones.forzarNotificacion || !automatica || MODO_SYNC_FONDO ||
+         pendSinave.nuevos.length || pendSinave.confirmados.length ||
+         _syncSinaveCambiosImportados > 0 || minutos >= 7 * 60 + 15);
+      var aviso = puedeAvisar
+        ? notificarResumenSinaveDiario(!!opciones.forzarNotificacion)
+        : Promise.resolve(false);
+      return aviso.then(function () {
+        sincronizandoDrive = false;
+        if (!automatica) ocultarCargando();
+        else if (totalCambios && !MODO_SYNC_FONDO) render();
+        return totalCambios;
+      });
     }, function (e) {
       sincronizandoDrive = false;
       if (!automatica) ocultarCargando();
       throw e;
     });
 }
-function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
+function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
+    soloSinave, opciones) {
+  opciones = opciones || {};
   var enlace = (enlaceCarpeta || '').trim();
   var idCarpeta = C.extraerIdDrive(enlace);
   if (!idCarpeta) {
+    if (soloSinave) _syncSinaveOk = false;
     if (salida && !automatica)
       salida.innerHTML = '<div class="error-drive"><b>Falta el enlace de la carpeta.</b> ' +
         'Pega arriba el enlace de la carpeta compartida de Drive y toca «Sincronizar carpeta».</div>';
@@ -6593,17 +6831,50 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
   linea('<p>Revisando ' + (soloSinave
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
   var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0 };
+  var tiposSinaveSync = {};
   return listarCarpetaDrive(idCarpeta).then(function (archivos) {
     var excels = archivos.filter(function (a) {
       return soloSinave ? C.esArchivoSinave(a.nombre)
         : /\.xlsx$/i.test(a.nombre); });
     if (!excels.length) {
+      if (soloSinave) _syncSinaveOk = false;
       linea('<div class="aviso">La carpeta se pudo leer, pero no encontré archivos ' +
         'Excel (.xlsx) ni descargas SINAVE (.rar/.txt) en ella. Sube ahí las bases y vuelve ' +
         'a sincronizar.</div>');
       return resumen;
     }
+    if (soloSinave && opciones.forzarSinave) {
+      /* Botón «Ver notificación de hoy»: reprocesar solo las dos
+         descargas más recientes, en orden, para reconstruir el
+         cambio de hoy aunque ya se hubiera sincronizado. */
+      var fechas = {};
+      excels.forEach(function (a) {
+        var f = fechaArchivoSinave(a.nombre);
+        if (f) fechas[f] = true;
+      });
+      var ultimas = Object.keys(fechas).sort().slice(-2);
+      if (ultimas.length)
+        excels = excels.filter(function (a) {
+          var f = fechaArchivoSinave(a.nombre);
+          return !f || ultimas.indexOf(f) >= 0;
+        });
+    }
+    if (soloSinave) excels.forEach(function (a) {
+      var fArchivo = fechaArchivoSinave(a.nombre);
+      if (fArchivo && (!_syncSinaveFechaMaxima ||
+          fArchivo > _syncSinaveFechaMaxima))
+        _syncSinaveFechaMaxima = fArchivo;
+      var n = C.norm(a.nombre);
+      if (/DENGUE/.test(n)) tiposSinaveSync.dengue = true;
+      if (/ZIKA/.test(n)) tiposSinaveSync.zika = true;
+      if (/CHIKUNGUNYA|CHIKV/.test(n)) tiposSinaveSync.chikungunya = true;
+    });
     excels.sort(function (a, b) {
+      if (soloSinave && opciones.forzarSinave) {
+        var fa = fechaArchivoSinave(a.nombre) || '';
+        var fb = fechaArchivoSinave(b.nombre) || '';
+        if (fa !== fb) return fa < fb ? -1 : 1;
+      }
       return C.clasificarArchivoDrive(a.nombre).prioridad -
              C.clasificarArchivoDrive(b.nombre).prioridad ||
              a.nombre.localeCompare(b.nombre);
@@ -6623,6 +6894,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
           esc(a.nombre) + '…</p>');
         if (clasif.accion === 'omitir') {
           resumen.omitidos++;
+          if (soloSinave) resumen.fallos++;
           linea('<p class="aviso"><b>Omitido:</b> ' + esc(a.nombre) + ' — ' +
             esc(clasif.motivo) + '</p>');
           return null;
@@ -6635,8 +6907,12 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
           resumen.bajados++;
           var antes = log.innerHTML.length;
           return importarItems([{ name: a.nombre, idDrive: a.id,
-            arrayBuffer: base64ABuffer(r.base64) }], log).then(function (cambios) {
+            arrayBuffer: base64ABuffer(r.base64) }], log,
+            { forzar: !!(soloSinave && opciones.forzarSinave) })
+            .then(function (cambios) {
             resumen.cambios += cambios;
+            if (soloSinave && !importarItems.ultimoSinaveOk)
+              resumen.fallos++;
             if (!cambios && log.innerHTML.indexOf('Sin cambios: ' + a.nombre) >= antes)
               resumen.sinCambios++;
           });
@@ -6649,6 +6925,19 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
     });
     return cadena.then(function () { return resumen; });
   }).then(function (res) {
+    if (soloSinave) {
+      _syncSinaveCambiosImportados = res.cambios;
+      _syncSinaveOk = !res.fallos && tiposSinaveSync.dengue &&
+        tiposSinaveSync.zika && tiposSinaveSync.chikungunya &&
+        hayDescargasSinaveCompletas() &&
+        (!_syncSinaveFechaMaxima ||
+         _syncSinaveFechaMaxima === C.fechaHoyLocal());
+      if (!_syncSinaveOk)
+        linea('<p class="aviso">El resumen general SINAVE de hoy no se ' +
+          'notificó porque la carpeta SINAVE no sincronizó completa ' +
+          'con la descarga de hoy (Dengue, Zika y Chikungunya); se ' +
+          'reintenta al abrir la app o al sincronizar de nuevo.</p>');
+    }
     estado.ajustes.driveUltimaSync = new Date().toISOString();
     estado.ajustes.driveUltimoError = res.fallos
       ? res.fallos + ' archivo(s) no bajaron en la última sincronización; detalle en Importar.'
@@ -6671,6 +6960,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica, soloSinave) {
       return res.cambios;
     });
   }).catch(function (e) {
+    if (soloSinave) _syncSinaveOk = false;
     estado.ajustes.driveUltimoError = e.bloqueoDrive
       ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o espera el acceso con cuentas autorizadas.'
       : e.message;
@@ -8593,6 +8883,7 @@ function secSinave() {
       'del día aparecerán aquí desglosados por padecimiento.');
   var pend = pendActual(jurs);
   var html = '<h2>SINAVE · Casos reportados</h2>' +
+    '<p><button class="btn ver-notif-sinave">Ver notificación de hoy</button></p>' +
     '<p class="t-detalle">Casos reportados del día por padecimiento, ' +
     'según tus jurisdicciones. Solo información operativa: folio, ' +
     'jurisdicción, municipio, colonia, diagnóstico y fechas.</p>';
@@ -10349,15 +10640,18 @@ function secAjustes() {
     '<button class="btn" id="guardar-ia">Guardar Consulta IA</button></div>' +
     '<h3>Notificaciones</h3><div class="controles">' +
     '<label><input type="checkbox" id="notif"' + (a.notificaciones ? ' checked' : '') +
-    '> Avisos: casos notificados en el día, insumos por caducar y ' +
+    '> Avisos: resumen general estatal SINAVE diario, insumos por caducar y ' +
     'pendientes de rociado solo sin ningún reporte (no renuentes, ausentes, ' +
     'no localizados ni trabajados fuera de las 72 h, que ya tienen rociado)</label>' +
     '<label><input type="checkbox" id="sync-manana"' +
     (a.syncManana !== false ? ' checked' : '') +
     '> Sincronización en segundo plano ~6:45 a. m. (sin abrir la app): ' +
-    'baja la carpeta compartida y notifica los casos nuevos SINAVE del día ' +
-    'con folios y colonia. Si Android no concede la alarma exacta, se ' +
+    'baja la carpeta compartida y notifica diario el resumen general ' +
+    'estatal SINAVE: casos nuevos notificados y confirmados nuevos ' +
+    '(Dengue, Zika y Chikungunya), aunque sea cero. Si Android no ' +
+    'concede la alarma exacta, se ' +
     'intenta entre 6:45 y 7:15 y al abrir la app.</label>' +
+    '<button class="btn ver-notif-sinave">Ver notificación de hoy</button>' +
     (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta
       ? '<button class="btn-mini" id="alarma-exacta">Permitir alarma exacta ' +
         'para avisar a las 6:45 en punto</button>' : '') +
@@ -10514,6 +10808,40 @@ function enlazar() {
     if (window.TableroNative && window.TableroNative.setMorningSync)
       window.TableroNative.setMorningSync(syncManana.checked);
   };
+  $$('.ver-notif-sinave').forEach(function (btn) {
+    btn.onclick = function () {
+      if (!estado.ajustes.notificaciones) {
+        alert('Activa primero los avisos en Ajustes → Notificaciones.');
+        return;
+      }
+      var textoOriginal = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sincronizando SINAVE…';
+      var terminar = function (ok) {
+        btn.disabled = false;
+        btn.textContent = textoOriginal;
+        if (!ok)
+          alert('No se pudo generar la notificación de hoy. Revisa que ' +
+            'la carpeta SINAVE esté vinculada en Importar y que ya esté ' +
+            'la descarga de hoy; el detalle queda en Importar.');
+      };
+      var disparar = function () {
+        if ((estado.ajustes.carpetaSinave || '').trim()) {
+          sincronizarDrive(null, false,
+            { forzarSinave: true, forzarNotificacion: true })
+            .then(function () { terminar(_syncSinaveOk); },
+              function () { terminar(false); });
+        } else {
+          notificarResumenSinaveDiario(true).then(terminar,
+            function () { terminar(false); });
+        }
+      };
+      if (!(window.TableroNative && window.TableroNative.notify) &&
+          window.Notification && Notification.permission === 'default')
+        Notification.requestPermission().then(disparar, disparar);
+      else disparar();
+    };
+  });
   var alarmaExacta = $('#alarma-exacta');
   if (alarmaExacta) alarmaExacta.onclick = function () {
     if (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta)
@@ -10752,7 +11080,8 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   if (MODO_SYNC_FONDO) {
     /* Sincronización de las 6:45 sin abrir la app: el servicio nativo
        carga esta página sin pantalla, baja la carpeta (incl. SINAVE
-       .rar/.txt), notifica casos nuevos del día y se apaga. */
+       .rar/.txt), notifica el resumen general estatal SINAVE del día
+       (aunque sea cero, una vez al día) y se apaga. */
     var terminarFondo = function (ok, mensaje) {
       if (window.TableroNative && window.TableroNative.syncFondoTerminado)
         window.TableroNative.syncFondoTerminado(!!ok, mensaje || '');
