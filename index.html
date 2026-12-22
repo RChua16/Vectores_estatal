@@ -143,6 +143,10 @@ body.campo .t-valor{font-size:34px}
 body.campo table{font-size:16px}
 body.campo th,body.campo td{padding:12px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.barra-avance{height:14px;background:#e3ecea;border-radius:8px;overflow:hidden;margin:4px 0}
+.barra-avance>i{display:block;height:100%;background:linear-gradient(90deg,#0e7c86,#26a69a);border-radius:8px}
+.barra-avance.completa>i{background:#9e9e9e}
+.folio-avance{padding:8px 0;border-bottom:1px solid var(--borde)}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -5260,6 +5264,76 @@ function gastoPorInsecticida(datasets, jurs) {
     return map[k];
   }).sort(function (a, b) { return b.total - a.total; });
 }
+
+/* Avance por folio de lote (Ruben, 22/12/2026): cada folio de
+   insecticida es una presentación (p. ej. bidón de Malatión 40% de
+   20 L); se suma lo reportado en todas las actividades, se compara
+   contra su presentación y al completarse el folio se da de baja y
+   ya no se reporta más gasto de él. Ejemplo de Ruben: folio 32367
+   reporta 15 L, faltan 5 L para completar el bidón de 20 L.
+   Nebulización reporta ml -> L; RC/RI/larvario gramos -> kg. */
+function avanceFoliosLote(datasets, existencias, jurs, equivalencias) {
+  var capacidadPorProducto = {};
+  (existencias || []).forEach(function (e) {
+    var k = claveProducto(e.producto || e.insecticida || '');
+    if (!k || capacidadPorProducto[k]) return;
+    var eq = equivalenciaPresentacion(e.presentacion, equivalencias);
+    if (eq) capacidadPorProducto[k] = { cantidad: eq.cantidad,
+      unidad: eq.unidad, presentacion: e.presentacion };
+  });
+  var map = {};
+  function add(registros, actividad, campoConsumo, factor, unidad) {
+    filtrar(registros, jurs).forEach(function (r) {
+      var nombre = (r.insecticida || '').trim();
+      var folio = String(r.folioInsecticida || '').trim();
+      if (!nombre || !folio || folio === '—') return;
+      folio.split(';').map(function (x) { return x.trim(); })
+        .filter(Boolean).forEach(function (folioInd) {
+          var k = claveProducto(nombre) + '|' + folioInd + '|' + unidad;
+          if (!map[k]) map[k] = { insecticida: nombre, folio: folioInd,
+            unidad: unidad, reportado: 0, actividades: {},
+            jurisdicciones: {}, ultimaFecha: null, registros: 0 };
+          var g = map[k];
+          var v = num(r[campoConsumo]) * factor /
+            folio.split(';').filter(Boolean).length;
+          g.reportado += v;
+          g.actividades[actividad] = (g.actividades[actividad] || 0) + v;
+          if (r.jur) g.jurisdicciones[r.jur] = true;
+          if (r.fecha && (!g.ultimaFecha || r.fecha > g.ultimaFecha))
+            g.ultimaFecha = r.fecha;
+          g.registros++;
+        });
+    });
+  }
+  add(datasets.gastoNebu && datasets.gastoNebu.length ?
+      datasets.gastoNebu : datasets.nebulizacion,
+    'Nebulización', 'consumo', 1 / 1000, 'L');
+  add(datasets.rc, 'RC', 'gramos', 1 / 1000, 'kg');
+  add(datasets.ri, 'RI', 'consumo', 1 / 1000, 'kg');
+  add(datasets.larvario, 'Larvario', 'consumo', 1 / 1000, 'kg');
+  return Object.keys(map).map(function (k) {
+    var g = map[k];
+    var cap = capacidadPorProducto[claveProducto(g.insecticida)];
+    if (cap && cap.unidad === g.unidad && cap.cantidad > 0) {
+      g.capacidad = cap.cantidad;
+      g.presentacion = cap.presentacion;
+      g.faltante = Math.max(0, cap.cantidad - g.reportado);
+      g.pct = Math.min(100, g.reportado / cap.cantidad * 100);
+      g.completo = g.reportado >= cap.cantidad - 1e-9;
+    } else {
+      g.capacidad = null; g.presentacion = cap ? cap.presentacion : null;
+      g.faltante = null; g.pct = null; g.completo = false;
+    }
+    g.estado = g.completo ? 'Dado de baja' : 'En uso';
+    return g;
+  }).sort(function (a, b) {
+    if (a.insecticida !== b.insecticida)
+      return a.insecticida < b.insecticida ? -1 : 1;
+    if (a.completo !== b.completo) return a.completo ? 1 : -1;
+    return (b.pct || 0) - (a.pct || 0);
+  });
+}
+
 /* Casos nuevos SINAVE: folios que no estaban en la importación anterior. */
 function casosNuevos(anteriores, nuevos, jurs) {
   var prev = {};
@@ -5426,7 +5500,8 @@ C.clasificarDiagFinal = clasificarDiagFinal;
 C.donaDiagnosticos = donaDiagnosticos;
 C.atencionPorJurisdiccion = atencionPorJurisdiccion;
 C.OVITRAMPAS_OFICIAL = OVITRAMPAS_OFICIAL; C.alertasCaducidad = alertasCaducidad;
-C.gastoPorInsecticida = gastoPorInsecticida; C.casosNuevos = casosNuevos;
+C.gastoPorInsecticida = gastoPorInsecticida;
+C.avanceFoliosLote = avanceFoliosLote; C.casosNuevos = casosNuevos;
 C.semaforoCaducidad = semaforoCaducidad;
 C.equivalenciaPresentacion = equivalenciaPresentacion;
 C.etiquetaPresentacion = etiquetaPresentacion;
@@ -10703,6 +10778,81 @@ function secInsumos() {
       'cuántas semanas alcanza.</div>';
   }
 
+
+  /* v3.9: avance dinámico por folio de lote contra su presentación
+     (Ruben): reportado vs presentación con barra y faltante; folio
+     completo = dado de baja, fuera del gasto reportable. */
+  var avanceFolios = C.avanceFoliosLote(datasets, existenciasActuales(),
+    jurs, estado.ajustes.equivalencias);
+  var foliosBaja = {};
+  avanceFolios.forEach(function (g) {
+    if (g.completo)
+      foliosBaja[C.claveProducto(g.insecticida) + '|' + g.folio] = true;
+  });
+  var avancePorIns = {};
+  avanceFolios.forEach(function (g) {
+    if (!avancePorIns[g.insecticida]) avancePorIns[g.insecticida] = [];
+    avancePorIns[g.insecticida].push(g);
+  });
+  var nombresAvance = Object.keys(avancePorIns).sort();
+  var selAvance = filtroInsecticida.avanceFolio || '';
+  if (selAvance && nombresAvance.indexOf(selAvance) < 0)
+    selAvance = filtroInsecticida.avanceFolio = '';
+  html += '<h3>Avance por folio de lote</h3>' +
+    '<p class="t-detalle">Cada folio es una presentación: la barra ' +
+    'muestra cuánto lleva reportado y cuánto falta para completarla. ' +
+    'Al completarse, el folio se <b>da de baja</b> y ya no se ' +
+    'reporta más gasto de él.</p>' +
+    selectorInsecticida('avanceFolio',
+      nombresAvance.map(function (n) { return { insecticida: n }; })) +
+    (nombresAvance.length ? nombresAvance
+      .filter(function (n) { return !selAvance || n === selAvance; })
+      .map(function (nombre) {
+        var lista = avancePorIns[nombre];
+        var enUso = lista.filter(function (g) { return !g.completo; });
+        var bajas = lista.filter(function (g) { return g.completo; });
+        function filaFolio(g) {
+          var pctTxt = g.pct == null ? '' :
+            ' · <b>' + fmtDec(g.pct, 0) + ' %</b>';
+          return '<div class="folio-avance"><b>Folio ' + esc(g.folio) +
+            '</b>' + (g.completo
+              ? ' <span class="t-detalle">· dado de baja ✓</span>' : '') +
+            '<div class="barra-avance' + (g.completo ? ' completa' : '') +
+            '"><i style="width:' + (g.pct == null ? 0 : g.pct) +
+            '%"></i></div>' +
+            '<span class="t-detalle">Reportado <b>' +
+            fmtDec(g.reportado, 2) + ' ' + esc(g.unidad) + '</b>' +
+            (g.capacidad != null
+              ? ' de ' + fmtDec(g.capacidad, 2) + ' ' + esc(g.unidad) +
+                ' (' + esc(g.presentacion || 'presentación') + ')' +
+                pctTxt + (g.completo
+                  ? ' · presentación completa'
+                  : ' · faltan <b>' + fmtDec(g.faltante, 2) + ' ' +
+                    esc(g.unidad) + '</b> para completar')
+              : ' · sin presentación conocida en existencias') +
+            (g.ultimaFecha ? ' · último reporte ' + esc(g.ultimaFecha) : '') +
+            '</span></div>';
+        }
+        return '<details class="desplegable"' +
+          (selAvance ? ' open' : '') + '><summary><b>' + esc(nombre) +
+          '</b> · ' + fmt(enUso.length) + ' folio(s) en uso · ' +
+          fmt(bajas.length) + ' dado(s) de baja</summary>' +
+          (enUso.length ? enUso.slice(0, 60).map(filaFolio).join('') +
+            (enUso.length > 60 ? '<p class="t-detalle">Mostrando los ' +
+              '60 folios en uso más avanzados de ' + fmt(enUso.length) +
+              '.</p>' : '')
+            : '<p>Sin folios en uso.</p>') +
+          (bajas.length ? '<details class="desplegable"><summary>' +
+            'Folios dados de baja (' + fmt(bajas.length) +
+            ') — ya no se reporta gasto de ellos</summary>' +
+            bajas.slice(0, 60).map(filaFolio).join('') +
+            (bajas.length > 60 ? '<p class="t-detalle">Mostrando 60 de ' +
+              fmt(bajas.length) + '.</p>' : '') + '</details>' : '') +
+          '</details>';
+      }).join('')
+      : '<p>Importa las bases de consumo y existencias para ver el ' +
+        'avance por folio.</p>');
+
   html += analisisInsumos(resumen, alertas);
   /* --- gasto y captura manual (v1) --- */
   var gastoFiltrado = filtroInsecticida.insumos
@@ -10715,14 +10865,24 @@ function secInsumos() {
     '<p class="t-detalle">Toca un insecticida para desplegar los folios ' +
     'del insecticida utilizado con su gasto correspondiente.</p>' +
     (gastoFiltrado.length ? gastoFiltrado.map(function (g) {
+      var gastoReportable = (g.folios || []).filter(function (f) {
+        return !foliosBaja[C.claveProducto(g.insecticida) + '|' + f.folio];
+      }).reduce(function (a, f) { return a + f.gasto; }, 0);
+      var nBajas = (g.folios || []).filter(function (f) {
+        return foliosBaja[C.claveProducto(g.insecticida) + '|' + f.folio];
+      }).length;
       return '<details class="desplegable"><summary><b>' + esc(g.insecticida) +
-        '</b> · gasto total ' + fmt(g.total) + ' · ' +
+        '</b> · gasto reportable ' + fmt(gastoReportable) +
+        (nBajas ? ' · ' + fmt(nBajas) + ' registro(s) de folios dados de baja excluidos' : '') +
+        ' · ' +
         esc(Object.keys(g.porActividad).map(function (a) {
           return a + ': ' + fmt(g.porActividad[a]);
         }).join(' · ')) + '</summary>' +
         tabla(['Folio insecticida', 'Actividad', 'Fecha', 'Sem.', 'Jur.', 'Municipio', 'Gasto · folio operativo'],
           (g.folios || []).slice(0, 200).map(function (f) {
-            return [esc(f.folio), esc(f.actividad), esc(f.fecha || '—'),
+            return [esc(f.folio) + (foliosBaja[C.claveProducto(g.insecticida) + '|' + f.folio]
+              ? ' <span class="t-detalle">(dado de baja)</span>' : ''),
+              esc(f.actividad), esc(f.fecha || '—'),
               f.sem != null ? fmt(f.sem) : '—', f.jur ? fmt(f.jur) : '—',
               esc(f.municipio || '—'),
               fmt(f.gasto, 1) + (f.folioOperativo ? ' · op. ' + esc(f.folioOperativo) : '')];
