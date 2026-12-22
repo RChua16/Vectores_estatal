@@ -2881,17 +2881,11 @@ async function extraerRar(arrayBuffer) {
 global.TVUnrar = { extraerRar: extraerRar };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* Vectores Estatal — núcleo compartido (app + pruebas Node).
-   Lector XLSX mínimo + procesadores de las bases de Ruben.
-   PRIVACIDAD: de DENGUE/SINAVE solo se extraen columnas operativas;
-   nombres, CURP, RFC de pacientes, teléfonos y domicilios nunca se
-   guardan. Excepción pedida por Ruben (15/12/2026): el RFC del
-   operador/aplicativo de las bases de control sí se importa, solo
-   para agrupar rendimientos del personal en esa sección. */
+<script>
 (function (global) {
 'use strict';
 
-/* ---------- utilidades ---------- */
+
 var _normCache = (typeof Map !== 'undefined') ? new Map() : null;
 function norm(s) {
   var clave = String(s == null ? '' : s);
@@ -2911,7 +2905,7 @@ function numOrNull(v) {
   var n = parseFloat(String(v).replace(/,/g, ''));
   return isNaN(n) ? null : n;
 }
-/* Fecha Excel (serial) o texto ISO -> 'YYYY-MM-DD' o null */
+
 function fechaISO(v) {
   if (v == null || v === '') return null;
   if (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v).trim())) {
@@ -2928,16 +2922,13 @@ function fechaISO(v) {
   if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
   return null;
 }
-function diasEntre(a, b) { /* b - a en días, fechas ISO */
+function diasEntre(a, b) { 
   if (!a || !b) return null;
   return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 }
 
-/* ---------- jurisdicciones ---------- */
-/* Catálogo de sedes. Confirmado por Ruben (15/12/2026): del municipio
-   de Monterrey, la Jurisdicción 1 ve Monterrey Norte, la 2 Monterrey
-   Centro y la 3 Monterrey Sur. Los polígonos ya traen esa asignación
-   (MONTERREY NORTE j=1, MONTERREY CENTRO j=2, MONTERREY SUR j=3). */
+
+
 var JURISDICCIONES = [
   { id: 1, nombre: 'Monterrey', zonaMonterrey: 'Monterrey Norte' },
   { id: 2, nombre: 'San Nicolás de los Garza', zonaMonterrey: 'Monterrey Centro' },
@@ -2948,10 +2939,7 @@ var JURISDICCIONES = [
   { id: 7, nombre: 'Montemorelos' },
   { id: 8, nombre: 'Dr. Arroyo' }
 ];
-/* Normaliza claves/nombres inconsistentes entre bases -> 1..8 o null.
-   Ojo: en la matriz de casos la jurisdicción 2 aparece como «HIDALGO»
-   y la 3 como «SANTA CATARINA» (sedes), y en descargas como
-   «02 MONTERREY NORTE» / «1902» / «03 SAN PEDRO GARZA GARCIA». */
+
 function normalizarJurisdiccion(v) {
   if (v == null || v === '') return null;
   var s = norm(v);
@@ -2970,9 +2958,7 @@ function normalizarJurisdiccion(v) {
   return null;
 }
 
-/* ---------- lector XLSX mínimo ----------
-   inflateRaw: function(Uint8Array) -> Promise<Uint8Array> (browser)
-   o función síncrona que devuelve Uint8Array (Node, se envuelve). */
+
 function leerZip(buf) {
   var dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   var eocd = -1;
@@ -3006,18 +2992,13 @@ function xmlUnescape(s) {
     .replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); })
     .replace(/&amp;/g, '&');
 }
-function colIndex(ref) { /* 'BC12' -> 54 (0-based) */
+function colIndex(ref) { 
   var m = /^([A-Z]+)/.exec(ref); if (!m) return 0;
   var n = 0;
   for (var i = 0; i < m[1].length; i++) n = n * 26 + (m[1].charCodeAt(i) - 64);
   return n - 1;
 }
-/* Patrón RFC. En PRIMARIO_OV los RFC se borran de sharedStrings al
-   parsear (esa columna ni se lee). En las demás bases se conservan en
-   memoria de parseo porque los procesadores de control leen el RFC
-   del operador/aplicativo para rendimientos del personal (decisión de
-   Ruben); el procesador de DENGUE sigue con lista blanca operativa y
-   nunca guarda RFC de pacientes. */
+
 var _rfcRe = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
 function parseSharedStrings(xml, borrarRfc) {
   var out = [];
@@ -3064,7 +3045,7 @@ function parseSheet(xml, shared) {
   }
   return rows;
 }
-/* Devuelve Promise<{nombreHoja: filas[][]}> */
+
 function leerXlsx(arrayBuffer, inflateRaw) {
   var buf = new Uint8Array(arrayBuffer);
   var files = leerZip(buf);
@@ -3086,18 +3067,15 @@ function leerXlsx(arrayBuffer, inflateRaw) {
     var sheets = [];
     var shRe = /<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g;
     while ((m = shRe.exec(wbXml))) sheets.push({ name: xmlUnescape(m[1]), rid: m[2] });
-    if (!sheets.length) { /* orden inverso de atributos */
+    if (!sheets.length) { 
       shRe = /<sheet[^>]*r:id="([^"]+)"[^>]*name="([^"]+)"/g;
       while ((m = shRe.exec(wbXml))) sheets.push({ name: xmlUnescape(m[2]), rid: m[1] });
     }
-    /* Solo se parsean las hojas que usan los procesadores (las descargas
-       traen hojas dinámicas/resumen pesadas que nadie lee). Si ningún
-       nombre coincide, se parsea todo como respaldo. */
+    
     var HOJAS_USADAS = ['FOLIOS GEORREFERENCIADOS', 'FOLIOS ROCIADOS', 'DESCARGA RC',
       'DESCARGA RI', 'DENGUE', 'DESCARGA NEB', 'NEBU PLATAFORMA', 'HOJA11', 'DESCARGA ENTO',
       'DESCARGAENTO', 'DESCARGA CL', 'INSEC SEM 49'];
-    /* PRIMARIO OV / FORMULAS OV nunca por esta ruta: pesan decenas de MB
-       y PRIMARIO_OV se procesa en flujo (procesarPrimarioOv). */
+    
     var utiles = sheets.filter(function (sh) {
       var n = norm(sh.name);
       return HOJAS_USADAS.indexOf(n) >= 0 || /OVITRAMPA|EXISTENCIA/.test(n);
@@ -3117,7 +3095,7 @@ function leerXlsx(arrayBuffer, inflateRaw) {
   });
 }
 
-/* filas -> objetos por encabezado (primera fila con el marcador dado) */
+
 function filasAObjetos(rows, marcador) {
   var hi = -1;
   for (var i = 0; i < Math.min(rows.length, 10); i++) {
@@ -3136,7 +3114,7 @@ function filasAObjetos(rows, marcador) {
   return { headers: headers, objs: objs };
 }
 var _campoCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
-function campo(o, nombres) { /* busca por nombre normalizado entre alias */
+function campo(o, nombres) { 
   var mapa = _campoCache ? _campoCache.get(o) : null;
   if (!mapa) {
     mapa = {};
@@ -3150,16 +3128,7 @@ function campo(o, nombres) { /* busca por nombre normalizado entre alias */
   return null;
 }
 
-/* ---------- Google Drive (carpeta «cualquiera con el enlace») ----------
-   Sin llave de API ni OAuth: se lista la vista incrustada pública
-   (embeddedfolderview) y se descarga con uc?export=download.
-   Solo funciona si la carpeta está compartida como «Cualquiera con el
-   enlace: Lector». Si está restringida a cuentas, Google responde 404
-   o la página de inicio de sesión y la app lo dice tal cual.
-   OJO privacidad: «cualquiera con el enlace» significa que cualquiera
-   que obtenga el enlace puede descargar los archivos, incluida la base
-   de dengue con datos personales. El camino restringido a cuentas
-   autorizadas requiere OAuth (registro en Google Cloud), ver README. */
+
 function extraerIdDrive(texto) {
   var s = String(texto || '').trim();
   if (!s) return null;
@@ -3177,7 +3146,7 @@ function htmlEntidades(s) {
     .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); })
     .replace(/&amp;/g, '&').trim();
 }
-/* HTML de embeddedfolderview -> [{id, nombre, esCarpeta}] */
+
 function parseCarpetaDrive(html) {
   var out = [], vistos = {};
   var re = /href="([^"]+)"[^>]*>[\s\S]{0,600}?flip-entry-title"[^>]*>([^<]+)</g, m;
@@ -3206,31 +3175,7 @@ function urlCarpetaDrive(id) {
   return 'https://drive.google.com/embeddedfolderview?id=' + id + '#list';
 }
 
-/* ---------- PRIMARIO_OV en flujo (v1.5) ----------
-   PRIMARIO_OV 2026 pesa 87 MB: la hoja «PRIMARIO OV» son 759,445
-   lecturas (533 MB de XML, 64 MB comprimidos) y el resto del libro
-   (pivotCache 241 MB descomprimidos, pivotes, CLAVE OVIS…) no se usa.
-   Aquí solo se descomprimen xl/workbook.xml, sus relaciones,
-   xl/sharedStrings.xml (0.8 MB) y la hoja «PRIMARIO OV», esta última
-   en bloques: el XML nunca se carga completo y solo se guardan
-   agregados por manzana/semana (huevecillos, lecturas, positivas).
-   Columnas que se leen (lista blanca): Clave, Jurisdiccion, Municipio,
-   Localidad, Sector, Manzana, Ovitrampa, Huevecillos, No Lectura,
-   Semana Epidemiologica y Fecha Captura. Usuario y RFC del Operador
-   nunca se leen (y los RFC se borran de sharedStrings al parsear).
-   Coordenadas: PRIMARIO_OV no trae; se vinculan por clave desde el
-   catálogo embebido (web/catalogo_ovitrampas.json, generado del
-   archivo georreferenciado) o el aprendido de ese archivo si se
-   importa después.
-   Manzana revisada = con al menos una trampa leída esa semana
-   (huevecillos no vacío). Las filas «s/r» (sin lectura, huevecillos
-   vacío) no cuentan en el denominador del PHMR: así el PHMR coincide
-   con el archivo ligero (SEM20 estatal 144.8); dividir entre todas
-   las manzanas con fila (incluidas las 100 % s/r) daría 139.1.
-   Duplicados: hay lecturas repetidas por (semana, ovitrampa) en
-   algunas semanas (p. ej. SEM32); se conserva la última por Fecha
-   Captura y, en empate, la de mayor No Lectura y luego la última
-   ocurrencia en el archivo. */
+
 function esPrimarioOvNombre(nombre) {
   return /PRIMARIO[ _]OV/.test(norm(nombre));
 }
@@ -3247,10 +3192,7 @@ function clasificarArchivoDrive(nombre) {
   return { accion: 'procesar', prioridad: 5 };
 }
 
-/* Directorio central del ZIP leyendo solo la cola del archivo.
-   fuente: {tamano, leerRango(offset, len)->Promise<Uint8Array>,
-            flujoTexto(entrada, onTexto, onBytes)->Promise}
-   entrada: {nombre, metodo, compSize, uncompSize, dataOffset} */
+
 function leerDirectorioZip(fuente) {
   var colaLen = Math.min(fuente.tamano, 66000);
   return fuente.leerRango(fuente.tamano - colaLen, colaLen).then(function (cola) {
@@ -3321,20 +3263,11 @@ var CAMPOS_PRIMARIO = {
 function crearAgregadorPrimario(shared, catalogo) {
   var resto = '', encabezado = null, colsUtiles = null;
   var porClave = {}, clavesLista = [], indiceClave = {};
-  /* Dedup por (semana, manzana, ovitrampa): el ID de ovitrampa se repite
-     entre manzanas, por eso la clave incluye la manzana, y el archivo no
-     viene ordenado por semana (hay bloques pegados al final), así que la
-     tabla cubre todo el archivo. Es una tabla hash de direccionamiento
-     abierto sobre arreglos tipados (2^21 casillas ≈ 48 MB acotados,
-     fuera del heap de objetos) en vez de un Map de 758 mil entradas.
-     Valor empacado en un número:
-     (((fCapturaRel*128 + noLectura)*131072 + huevos+1)*8192 + idxClave)
-     fCapturaRel = serial Excel - 45000 (0..8191), noLectura 0..127,
-     huevos+1 0..131071 (0 = sin lectura), idxClave 0..8191. */
+  
   var dedupCap = 2097152, dedupN = 0;
   var dedupLlaves = new Float64Array(dedupCap).fill(NaN);
   var dedupValores = new Float64Array(dedupCap);
-  var dedupFCap = new Float64Array(dedupCap); /* Fecha Captura exacta (con hora) */
+  var dedupFCap = new Float64Array(dedupCap); 
   function dedupHash(sem, idx, oviNum) {
     var h = Math.imul(oviNum, 2654435761) ^ Math.imul(idx + 1, 40503) ^
       Math.imul(sem, 65599);
@@ -3349,7 +3282,7 @@ function crearAgregadorPrimario(shared, catalogo) {
     dedupFCap = new Float64Array(dedupCap);
     for (var i = 0; i < llavesViejas.length; i++) {
       var llave = llavesViejas[i];
-      if (llave !== llave) continue; /* NaN = vacía */
+      if (llave !== llave) continue; 
       var sem = Math.floor(llave / (8192 * 1000000000));
       var idx = Math.floor(llave / 1000000000) % 8192;
       var oviNum = llave % 1000000000;
@@ -3360,7 +3293,7 @@ function crearAgregadorPrimario(shared, catalogo) {
       dedupFCap[pos] = fCapViejas[i];
     }
   }
-  var vistosExtra = {}; /* respaldo si algo se sale de rango */
+  var vistosExtra = {}; 
   var stats = { filas: 0, omitidas: 0, duplicadas: 0, sinLectura: 0,
     lecturasValidas: 0, maxHuevos: 0, minSemana: null, maxSemana: null,
     maxFCaptura: 0 };
@@ -3369,8 +3302,7 @@ function crearAgregadorPrimario(shared, catalogo) {
   function registroDe(clave) {
     var r = porClave[clave];
     if (!r) {
-      /* arreglos por semana durante el parseo (compactos); se convierten
-         a objetos dispersos {semana: valor} en finish() */
+      
       r = porClave[clave] = { clave: clave, jur: null, municipio: '',
         localidad: '', sector: '', manzana: '',
         _h: new Array(54).fill(0), _l: new Array(54).fill(0),
@@ -3455,14 +3387,14 @@ function crearAgregadorPrimario(shared, catalogo) {
         var noLecturaPrevia = Math.floor(previo / (131072 * 8192)) % 128;
         if (fCap < dedupFCap[posD] ||
             (fCap === dedupFCap[posD] && noLectura < noLecturaPrevia))
-          return; /* gana la lectura guardada */
+          return; 
         var huevosPreviosPack = Math.floor(previo / 8192) % 131072;
         var rPrevio = porClave[clavesLista[previo % 8192]];
         ajustar(rPrevio, sem, huevosPreviosPack > 0, huevosPreviosPack - 1, -1);
       } else {
         dedupLlaves[posD] = llave;
         if (++dedupN > dedupCap * 0.7) dedupCrecer();
-        /* tras crecer, la casilla cambió: se busca de nuevo */
+        
         posD = dedupHash(sem, idx, oviNum);
         while (dedupLlaves[posD] !== llave) posD = (posD + 1) & (dedupCap - 1);
       }
@@ -3487,9 +3419,7 @@ function crearAgregadorPrimario(shared, catalogo) {
       if (stats.maxSemana == null || sem > stats.maxSemana) stats.maxSemana = sem;
     }
   }
-  /* Procesa por bloque sin acumular el XML: solo queda el resto de la
-     fila incompleta entre bloques. Acumular en un buffer grande hace
-     que indexOf aplane la cuerda de V8 una y otra vez (medido: 10x). */
+  
   function push(texto) {
     var s = resto + texto;
     var pos = 0;
@@ -3508,7 +3438,7 @@ function crearAgregadorPrimario(shared, catalogo) {
   }
   function finish() {
     if (resto.indexOf('<row') >= 0) push('</row>');
-    dedupLlaves = dedupValores = dedupFCap = null; /* libera la tabla dedup */
+    dedupLlaves = dedupValores = dedupFCap = null; 
     var registros = [], sinCoord = 0;
     clavesLista.forEach(function (clave) {
       var r = porClave[clave];
@@ -3548,11 +3478,7 @@ function crearAgregadorPrimario(shared, catalogo) {
     filas: function () { return stats.filas; } };
 }
 
-/* Procesa PRIMARIO_OV desde una fuente por rangos (archivo local,
-   caché nativa de Drive o disco en pruebas Node). Solo descomprime
-   workbook/relaciones/sharedStrings y la hoja «PRIMARIO OV» en flujo.
-   onProgreso({fase, filas, porcentaje}) — porcentaje sobre los bytes
-   comprimidos de la hoja. */
+
 function procesarPrimarioOv(fuente, catalogo, onProgreso) {
   function progreso(fase, filas, porcentaje) {
     if (onProgreso) onProgreso({ fase: fase, filas: filas || 0,
@@ -3598,7 +3524,7 @@ function procesarPrimarioOv(fuente, catalogo, onProgreso) {
             ultimoAviso = ahora;
             progreso('lecturas', agregador.filas(),
               e.compSize ? bytesLeidos / e.compSize * 100 : null);
-            /* cede el hilo para que el progreso se pinte en el teléfono */
+            
             return new Promise(function (res) { setTimeout(res, 0); });
           }
           return null;
@@ -3610,13 +3536,7 @@ function procesarPrimarioOv(fuente, catalogo, onProgreso) {
     });
   });
 }
-/* Catálogo de manzanas del shapefile MANZANAS24CLAVE (v1.6): las
-   100,798 manzanas del estado, clave MANZANASCO (17 dígitos, la misma
-   clave larga de PRIMARIO_OV) -> centroide del polígono [lon, lat,
-   jurisdicción]. Empaquetado en base64 con deltas varint (generado por
-   tools/generar_catalogo_manzanas.py); se decodifica una sola vez.
-   Sirve de respaldo de coordenadas para las manzanas de PRIMARIO_OV
-   que no están en el catálogo de trampas georreferenciadas. */
+
 var _catalogoManzanasCache = null;
 function decodificarCatalogoManzanas(b64) {
   if (_catalogoManzanasCache) return _catalogoManzanasCache;
@@ -3634,8 +3554,7 @@ function decodificarCatalogoManzanas(b64) {
       } while (b & 0x80);
       return n;
     }
-    /* La clave de 17 dígitos supera el entero seguro de JS (2^53):
-       se acumula con BigInt para no perder dígitos. */
+    
     function varintGrande() {
       var n = 0n, despl = 0n, b;
       do {
@@ -3659,14 +3578,7 @@ function decodificarCatalogoManzanas(b64) {
   _catalogoManzanasCache = salida;
   return salida;
 }
-/* Geometría real de manzanas del shapefile MANZANAS24CLAVE (v2.2):
-   polígonos simplificados (Douglas-Peucker 4 m) de las 100,798
-   manzanas, clave MANZANASCO -> {clave, areaHa (campo AREA HA),
-   jur, puntos [[lon,lat]...], centro [lon,lat], bbox}. Empaquetado en
-   base64 con deltas varint (tools/generar_geometria_manzanas.py).
-   Se decodifica una sola vez y solo cuando el mapa Hotspots lo pide
-   (capa de manzanas, calor sobre polígono y selección de manzanas
-   para nebulización). */
+
 var _geometriaManzanasCache = null;
 function decodificarGeometriaManzanas(b64) {
   if (_geometriaManzanasCache) return _geometriaManzanasCache;
@@ -3724,9 +3636,7 @@ function decodificarGeometriaManzanas(b64) {
   return _geometriaManzanasCache;
 }
 
-/* Geometría de sectores/secciones (shapefile SECCION de Ruben, v2.3):
-   2,974 polígonos simplificados (Douglas-Peucker 20 m) con sección,
-   municipio y jurisdicción. Se decodifica una sola vez. */
+
 var _geometriaSeccionesCache = null;
 function decodificarGeometriaSecciones(b64) {
   if (_geometriaSeccionesCache) return _geometriaSeccionesCache;
@@ -3782,7 +3692,7 @@ global.TVCore = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* Procesadores de bases -> registros compactos. Extiende TVCore. */
+<script>
 (function (global) {
 'use strict';
 var C = global.TVCore;
@@ -3795,15 +3705,17 @@ function hojaPorNombre(libro, nombres) {
   return null;
 }
 function texto(v) { return v == null ? '' : String(v).trim(); }
-/* RFC del operador/aplicativo: única identificación del personal en las
-   bases de control. Ruben pidió importarlo (15/12/2026) solo para
-   agrupar rendimientos por persona; se guarda en mayúsculas tal cual
-   viene (puede traer varios operadores separados por coma). */
+
+function codigoDe(v) {
+  var m = texto(v).match(/^(\d+)\s/);
+  return m ? m[1] : '';
+}
+
 function rfcOperador(v) { return texto(v).toUpperCase().replace(/\s+/g, ' '); }
 function anioDeFecha(f) { return f ? parseInt(f.slice(0, 4), 10) : null; }
 function anioValido(v) { var n = numOrNull(v); return (n >= 2000 && n <= 2100) ? Math.round(n) : null; }
 
-/* --- 1. Matriz casos georreferenciados --- */
+
 function procCasosGeo(libro) {
   var h = hojaPorNombre(libro, ['FOLIOS GEORREFERENCIADOS']);
   if (!h) return null;
@@ -3825,7 +3737,7 @@ function procCasosGeo(libro) {
   return { tipo: 'casosGeo', registros: out };
 }
 
-/* --- 2/8. Rociado a caso (RC): matriz o descarga --- */
+
 function procRC(libro) {
   var h = hojaPorNombre(libro, ['FOLIOS ROCIADOS', 'DESCARGA RC']);
   if (!h) return null;
@@ -3836,9 +3748,13 @@ function procRC(libro) {
     if (!clave) return;
     out.push({
       folio: texto(campo(o, ['FOLIOS', 'Claves de los casos'])),
+      
+      claveGeo: clave.replace(/\D/g, ''),
       jur: jur(campo(o, ['Jurisdiccion', 'Jur'])),
       municipio: texto(campo(o, ['Municipio'])).replace(/^\d+\s*/, ''),
+      municipioClave: codigoDe(campo(o, ['Municipio'])),
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
+      localidadClave: codigoDe(campo(o, ['Localidad'])),
       sector: texto(campo(o, ['Sector'])), manzana: texto(campo(o, ['Manzana'])),
       insecticida: texto(campo(o, ['Nombre del insecticida'])),
       folioInsecticida: texto(campo(o, ['Folio Insecticida', 'FolioInsecticida'])),
@@ -3858,7 +3774,7 @@ function procRC(libro) {
   return { tipo: 'rc', registros: out };
 }
 
-/* --- 8b. Rociado en predios (RI) --- */
+
 function procRI(libro) {
   var h = hojaPorNombre(libro, ['DESCARGA RI']);
   if (!h) return null;
@@ -3870,7 +3786,9 @@ function procRI(libro) {
       folioOperativo: texto(campo(o, ['Operativo'])),
       jur: jur(campo(o, ['Jurisdiccion'])),
       municipio: texto(campo(o, ['Municipio'])).replace(/^\d+\s*/, ''),
+      municipioClave: codigoDe(campo(o, ['Municipio'])),
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
+      localidadClave: codigoDe(campo(o, ['Localidad'])),
       sector: texto(campo(o, ['Sector'])), manzana: texto(campo(o, ['Manzana'])),
       programadas: num(campo(o, ['Casas Programadas'])),
       habitantes: num(campo(o, ['Habitantes'])),
@@ -3890,7 +3808,7 @@ function procRI(libro) {
   return { tipo: 'ri', registros: out };
 }
 
-/* --- 3. DENGUE / SINAVE: SOLO columnas operativas (lista blanca) --- */
+
 function procDengue(libro) {
   var h = hojaPorNombre(libro, ['DENGUE']);
   if (!h) return null;
@@ -3904,10 +3822,7 @@ function procDengue(libro) {
       padecimiento: 'Dengue',
       sem: numOrNull(campo(o, ['SEM'])), anio: numOrNull(campo(o, ['ANO'])),
       jur: jur(campo(o, ['DES_JUR_RES'])) || jur(campo(o, ['CVE_JUR_RES'])),
-      /* v3.10: estado de residencia. Los foráneos traen número de
-         jurisdicción de OTRO estado (p. ej. JS3 Poza Rica, Veracruz)
-         que colisiona con las jurisdicciones de NL; sin este dato
-         contaban como pendientes de rociado estatales. */
+      
       edoRes: texto(campo(o, ['CVE_EDO_RES'])),
       desEdoRes: texto(campo(o, ['DES_EDO_RES'])),
       municipio: texto(campo(o, ['DES_MPO_RES'])),
@@ -3919,9 +3834,7 @@ function procDengue(libro) {
       fNotif: fechaISO(campo(o, ['FEC_NOTIF_JUR'])),
       fCaptura: fechaISO(campo(o, ['FEC_CAPTURA'])),
       estatus: texto(campo(o, ['ESTATUS_CASO'])),
-      /* Parte de la tabla de Rociados (plataforma) pegada al final de
-         la base Dengue: solo si el caso ya entró a plataforma y el
-         estado de la casa del caso; sin RFC de operadores aquí. */
+      
       enPlataforma: !!(texto(campo(o, ['Clave'])) ||
         texto(campo(o, ['Casa del caso probable'])) ||
         fechaISO(campo(o, ['Fecha de rociado']))),
@@ -3932,14 +3845,7 @@ function procDengue(libro) {
   return { tipo: 'dengue', registros: out };
 }
 
-/* --- 3b. SINAVE directo (.txt pipe-delimitado dentro del .rar) ---
-   Descarga de vectores.sinave.gob.mx: Dengue, Zika y Chikungunya.
-   LISTA BLANCA estricta: solo se leen las columnas operativas de abajo
-   por índice; nombres, CURP, RFC, teléfonos, domicilios y coordenadas
-   del paciente nunca entran a memoria de registros ni se guardan.
-   folio = VEC_ID: es EL folio que se muestra/notifica (precisión
-   de Ruben 22/12/2026) y la llave contra RC/plataforma.
-   folioSinave = FOL_ID solo interno, nunca se muestra. */
+
 var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_EDO_RES','DES_EDO_RES','CVE_JUR_RES',
   'DES_JUR_RES','DES_MPO_RES','IDE_COL','DES_DIAG_PROBABLE',
   'DES_DIAG_FINAL','FEC_INI_SIGNOS_SINT','FEC_NOTIF_JUR','FEC_CAPTURA',
@@ -3994,8 +3900,7 @@ function procesarSinaveTexto(textoArchivo, nombreArchivo) {
       fNotif: fechaISO(val(partes, 'FEC_NOTIF_JUR')),
       fCaptura: fechaISO(val(partes, 'FEC_CAPTURA')),
       estatus: val(partes, 'ESTATUS_CASO'),
-      /* La descarga SINAVE no trae la parte de Rociados/plataforma;
-         se fusiona contra lo guardado al importar (fusionarSinave). */
+      
       enPlataforma: false, casaCasoPlat: '', fRociadoPlat: null,
       fuenteSinave: true
     });
@@ -4004,12 +3909,7 @@ function procesarSinaveTexto(textoArchivo, nombreArchivo) {
   return { tipo: info.tipo, registros: out,
     anioArchivo: m ? parseInt(m[1], 10) : null, fuente: 'sinave' };
 }
-/* Compatibilidad: la descarga SINAVE ya NO reemplaza la base Dengue
-   (dataset separado sinaveDengue, precisión de Ruben 21/12/2026);
-   esta fusión queda solo como utilería probada. Al fusionar no se pierde el estado
-   de rociado ya conocido: enPlataforma/casaCasoPlat/fRociadoPlat y
-   sector/manzana se conservan por folio VEC_ID. Así «pendiente =
-   solo sin ningún reporte» (v2.8) sigue intacto. */
+
 function fusionarSinave(anteriores, nuevos) {
   var prev = {};
   (anteriores || []).forEach(function (c) { if (c.folio) prev[c.folio] = c; });
@@ -4031,7 +3931,7 @@ function fusionarSinave(anteriores, nuevos) {
 }
 
 
-/* --- 4. Nebulización + lotes (Hoja11) --- */
+
 function procNebulizacion(libro) {
   var h = hojaPorNombre(libro, ['DESCARGA NEB']);
   if (!h) return null;
@@ -4044,7 +3944,9 @@ function procNebulizacion(libro) {
       rfcOperador: rfcOperador(campo(o, ['RFC del Operador', 'RFC Operadores', 'RFC Operador'])),
       jur: jur(campo(o, ['Jurisdiccion'])),
       municipio: texto(campo(o, ['Municipio'])).replace(/^\d+\s*/, ''),
+      municipioClave: codigoDe(campo(o, ['Municipio'])),
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
+      localidadClave: codigoDe(campo(o, ['Localidad'])),
       sectores: texto(campo(o, ['Sectores'])),
       tipoOperativo: texto(campo(o, ['Tipo de operativo'])),
       tecnica: texto(campo(o, ['Tecnica'])),
@@ -4062,13 +3964,7 @@ function procNebulizacion(libro) {
       anio: anioValido(campo(o, ['Año', 'Anio', 'ANO'])) || anioDeFecha(fechaISO(campo(o, ['Fecha de intervencion'])))
     });
   });
-  /* Gasto de nebulización desde «NEBU PLATAFORMA» (Ruben, 16/12/2026):
-     hay operativos que usan dos o más folios de insecticida y en esa
-     pestaña vienen reportados de forma individual, un renglón por
-     folio. Es la fuente del gasto/consumo de nebulización; hectáreas,
-     casas y habitantes siguen saliendo de DESCARGA NEB (los de esta
-     hoja no se suman: sería doble conteo). El municipio se vincula
-     por folio de operativo contra DESCARGA NEB. */
+  
   var gastoNebu = [];
   var hp = hojaPorNombre(libro, ['NEBU PLATAFORMA', 'Nebu plataforma']);
   if (hp) {
@@ -4086,7 +3982,7 @@ function procNebulizacion(libro) {
         insecticida: texto(campo(o, ['Insecticida', 'Insecticida utilizado'])),
         consumo: num(campo(o, ['InsecticidaConsumido', 'Insecticida consumido'])),
         haTrabajadas: num(campo(o, ['HectareasTrabajadas', 'Hectareas trabajadas'])),
-        /* ClaveJurisdiccion viene como 4 o como texto '04'. */
+        
         jur: jur(campo(o, ['ClaveJurisdiccion', 'Jurisdiccion'])) ||
           (function (v) { var n = parseInt(v, 10);
             return (n >= 1 && n <= 8) ? n : null; })(
@@ -4120,7 +4016,7 @@ function procNebulizacion(libro) {
   return { tipo: 'nebulizacion', registros: out, lotes: lotes, gastoNebu: gastoNebu };
 }
 
-/* --- 5. Estudio entomológico --- */
+
 var RECIPIENTES = ['Tanques', 'Llantas', 'Pilas', 'Piletas', 'Tinajas', 'Tinacos', 'Botes',
   'Pozos', 'Aljibes', 'Macetas', 'Floreros', 'Tinas', 'Sanitarios', 'Bebederos',
   'Diversos Chicos', 'Diversos Grandes', 'Aires Lavados'];
@@ -4160,7 +4056,7 @@ function procEntomologico(libro) {
   return { tipo: 'entomologico', registros: out };
 }
 
-/* --- 6. Entomovirología --- */
+
 function procEntomovirologia(libro) {
   var h = hojaPorNombre(libro, ['DESCARGAENTO']);
   if (!h) return null;
@@ -4192,7 +4088,7 @@ function procEntomovirologia(libro) {
   return { tipo: 'entomovirologia', registros: out };
 }
 
-/* --- 7. Control larvario --- */
+
 function procLarvario(libro) {
   var h = hojaPorNombre(libro, ['DESCARGA CL']);
   if (!h) return null;
@@ -4204,7 +4100,9 @@ function procLarvario(libro) {
       clave: texto(campo(o, ['Clave'])),
       jur: jur(campo(o, ['Jurisdiccion'])),
       municipio: texto(campo(o, ['Municipio'])).replace(/^\d+\s*/, ''),
+      municipioClave: codigoDe(campo(o, ['Municipio'])),
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
+      localidadClave: codigoDe(campo(o, ['Localidad'])),
       sector: texto(campo(o, ['sector', 'Sector'])), manzana: texto(campo(o, ['Manzana'])),
       tipoOperativo: texto(campo(o, ['Tipo de Operativo'])),
       sem: numOrNull(campo(o, ['Semana Epidemiologica'])),
@@ -4230,7 +4128,7 @@ function procLarvario(libro) {
   return { tipo: 'larvario', registros: out };
 }
 
-/* --- 9. Ovitrampas georreferenciadas --- */
+
 function procOvitrampas(libro) {
   var h = null;
   for (var k in libro) {
@@ -4263,9 +4161,7 @@ function procOvitrampas(libro) {
     maxSemana: maxSem };
 }
 
-/* --- 10. Existencias de insumos (SEM 49) ---
-   Existencia en unidades de la presentación (1 = presentación completa,
-   p. ej. 1 tambo = 208 litros; 0.4 = fracción). */
+
 function procExistencias(libro) {
   var h = hojaPorNombre(libro, ['INSEC SEM 49']);
   if (!h) {
@@ -4290,8 +4186,7 @@ function procExistencias(libro) {
       presentacion: texto(campo(o, ['PRESENTACIÓN', 'PRESENTACION'])),
       existencia: num(campo(o, ['EXISTENCIA'])),
       lote: texto(campo(o, ['LOTE'])),
-      /* Folio del lote si la base lo trae aparte; si no, el lote
-         mismo es el folio (SEM 49: LOTE trae el folio). */
+      
       folio: texto(campo(o, ['FOLIO', 'Folio'])),
       caducidad: fechaISO(campo(o, ['CADUCIDAD']))
     });
@@ -4299,7 +4194,7 @@ function procExistencias(libro) {
   return { tipo: 'existencias', registros: out };
 }
 
-/* Detecta y procesa todo lo que traiga el libro. Devuelve lista de datasets. */
+
 function procesarLibro(libro, nombreArchivo) {
   var fns = [procCasosGeo, procDengue, procNebulizacion, procEntomologico,
     procEntomovirologia, procLarvario, procOvitrampas, procRC, procRI, procExistencias];
@@ -4310,16 +4205,16 @@ function procesarLibro(libro, nombreArchivo) {
     try {
       var r = fn(libro);
       if (r && r.registros.length) {
-        /* año de respaldo (ovitrampas/existencias no traen columna de año) */
+        
         r.anioArchivo = anioArchivo;
         r.registros.forEach(function (reg) { if (!reg.anio) reg.anio = anioArchivo; });
         out.push(r);
       }
-    } catch (e) { /* hoja no reconocida: se ignora */ }
+    } catch (e) {  }
   });
   return out;
 }
-/* Agrupa registros por año para guardar cada año por separado. */
+
 function agruparPorAnio(registros, anioRespaldo) {
   var map = {};
   (registros || []).forEach(function (r) {
@@ -4339,13 +4234,13 @@ C.agruparPorAnio = agruparPorAnio;
 C.RECIPIENTES = RECIPIENTES;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* Agregaciones, PHMR, pendientes, recomendaciones y alertas. Extiende TVCore. */
+<script>
 (function (global) {
 'use strict';
 var C = global.TVCore;
 var norm = C.norm, num = C.num;
 
-function filtrar(registros, jurs) { /* jurs null = todo el estado */
+function filtrar(registros, jurs) { 
   if (!jurs) return registros || [];
   return (registros || []).filter(function (r) { return jurs.indexOf(r.jur) >= 0; });
 }
@@ -4380,7 +4275,7 @@ function semanaActual(registros) {
   return max || null;
 }
 
-/* --- punto en polígono (delimitación) --- */
+
 function puntoEnAnillo(lon, lat, ring) {
   var dentro = false;
   for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -4390,11 +4285,8 @@ function puntoEnAnillo(lon, lat, ring) {
   }
   return dentro;
 }
-/* poligonos: [{n, j, r:[anillos]}] -> jurisdicción o null.
-   Las 3 partes de Monterrey van primero en la búsqueda por ser más chicas. */
-/* Índice de polígonos con caja envolvente, calculado una sola vez:
-   antes se ordenaba la lista y se probaban los 53 polígonos por cada
-   una de las 15,824 ovitrampas en cada vista. */
+
+
 var _indicePoligonos = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
 function indicePoligonos(poligonos) {
   var idx = _indicePoligonos ? _indicePoligonos.get(poligonos) : null;
@@ -4408,7 +4300,7 @@ function indicePoligonos(poligonos) {
     return { n: p.n, j: p.j, r: p.r, minLon: minLon, maxLon: maxLon,
       minLat: minLat, maxLat: maxLat };
   }).sort(function (a, b) {
-    /* Las 3 partes de Monterrey van primero por ser más chicas. */
+    
     return (a.n.indexOf('MONTERREY ') === 0 ? 0 : 1) -
            (b.n.indexOf('MONTERREY ') === 0 ? 0 : 1);
   });
@@ -4434,23 +4326,14 @@ function municipioPorCoordenada(lon, lat, poligonos) {
   var p = poligonoDePunto(lon, lat, poligonos);
   return p ? p.n : null;
 }
-/* Jurisdicción de una ovitrampa, calculada una vez y guardada en el
-   registro (viaja a IndexedDB en el siguiente guardado). */
+
 function jurTrampa(t, poligonos) {
   if (t.jur === undefined)
     t.jur = jurisdiccionPorCoordenada(t.lon, t.lat, poligonos);
   return t.jur;
 }
 
-/* --- PHMR de ovitrampas ---
-   La manzana se identifica por la clave larga de la trampa (Ruben,
-   15/12/2026): entidad(2)+municipio(3)+localidad(4)+sector(4)+manzana(4)
-   = 17 dígitos, y normalmente hay 4 ovitrampas por manzana con la misma
-   clave. Verificado contra el archivo real: 15,824 trampas, 3,956 claves
-   de manzana, exactamente 4 trampas por clave.
-   PHMR de un área = total de huevecillos / manzanas revisadas.
-   Para el calor por manzana el valor es huevecillos de la manzana
-   (huevos por manzana revisada de esa manzana). */
+
 function manzanaClave(clave) {
   var s = String(clave || '').replace(/\D/g, '');
   return s.length >= 17 ? s.slice(0, 17) : s;
@@ -4479,10 +4362,7 @@ function phmrPorManzanaSinCache(trampas, semana, jurs, poligonos) {
       jur: jur, trampas: 0, positivas: 0, huevos: 0, lon: 0, lat: 0, nCoord: 0,
       puntos: null };
     var m = map[mk];
-    /* Registro por trampa (archivo georreferenciado): 1 lectura.
-       Agregado por manzana (PRIMARIO_OV): lecturas/positivas reales
-       de esa semana; la manzana cuenta como revisada solo si tuvo al
-       menos una trampa leída (huevos[semana] existe solo en ese caso). */
+    
     if (t.lecturas && t.lecturas[semana] != null) {
       m.trampas += t.lecturas[semana];
       m.positivas += (t.positivas && t.positivas[semana]) || 0;
@@ -4495,7 +4375,7 @@ function phmrPorManzanaSinCache(trampas, semana, jurs, poligonos) {
   });
   return Object.keys(map).map(function (k) {
     var m = map[k];
-    m.phmr = m.huevos; /* huevecillos por manzana revisada (esta manzana) */
+    m.phmr = m.huevos; 
     m.promedioTrampa = m.trampas ? m.huevos / m.trampas : 0;
     m.positividad = m.trampas ? m.positivas / m.trampas * 100 : 0;
     if (m.nCoord) { m.lon /= m.nCoord; m.lat /= m.nCoord; }
@@ -4513,7 +4393,7 @@ function phmrResumen(trampas, semana, jurs, poligonos) {
     promedioTrampa: trampasN ? huevos / trampasN : 0, manzanas: manzanas
   };
 }
-/* Semáforo PHMR: cortes de Ruben (100+ rojo) con ajuste relativo al máximo. */
+
 function colorPHMR(valor, maximo, cortes) {
   cortes = cortes || { amarillo: 25, naranja: 50, rojo: 100 };
   if (valor >= cortes.rojo) return '#d32f2f';
@@ -4524,22 +4404,8 @@ function colorPHMR(valor, maximo, cortes) {
   return '#b0bec5';
 }
 
-/* --- folios pendientes de rociado a caso (definición de Ruben, 15/12/2026) ---
-   Pendiente = caso SIN acción de RC registrada. Ausente, no localizado o
-   renuente NO son pendientes: la acción se realizó y el morador no accedió.
-   Indicador: el RC no debe pasar de 72 horas desde la fecha de
-   notificación a la jurisdicción (FEC_NOTIF_JUR); pasado ese plazo el caso
-   sale del indicador. Las bases traen fecha sin hora, así que 72 h = 3 días.
-   hoyISO: fecha de corte 'YYYY-MM-DD' (por defecto hoy). */
-/* v3.11 (22/12/2026): excepción confirmada por Ruben. El folio
-   2131098 (residencia en Oaxaca, jurisdicción COSTA núm. 4,
-   notificado 2026-07-20) es el caso «muy retrasado de la juris 4»
-   que la app le mostraba como pendiente JS4 antes de la v3.10 y
-   que él cuenta dentro de sus 12 pendientes sin ningún registro.
-   Ningún campo de la base lo distingue de los demás foráneos, así
-   que entra como pendiente de JS4 por confirmación expresa suya;
-   el resto de foráneos sigue fuera. Si el caso recibe acción de
-   RC, sale solo de pendientes por la regla general. */
+
+
 var FORANEO_PENDIENTE_JS4 = '2131098';
 function esForaneoExcluido(c) {
   return !!(c.edoRes && String(c.edoRes).trim() !== '19' &&
@@ -4558,11 +4424,7 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
   var pendientes = [], fueraIndicador = [], foraneos = [], trabajados = 0, conAccion = 0, accionNoTrabajada = 0;
   var dentro72 = 0, fuera72 = 0, totalNotif = 0;
   (casos || []).forEach(function (c) {
-    /* v3.10 (auditoría 22/12/2026): caso foráneo (residencia fuera
-       de NL, CVE_EDO_RES != 19) no es pendiente de rociado de NL ni
-       entra al indicador: su jurisdicción es de otro estado y el
-       número colisionaba con las JS de NL (11 de los 22 que salían).
-       Va a su apartado, visible, sin inflar el conteo. */
+    
     if (esForaneoExcluido(c)) {
       foraneos.push({ folio: c.folio, jur: c.jur, sem: c.sem,
         diag: c.diagProbable || c.diagFinal || c.diag || '',
@@ -4572,12 +4434,7 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
     }
     if (jurs && jurs.indexOf(c.jur) < 0) return;
     var r = rcPorFolio[c.folio];
-    /* v2.8 (Ruben, 21/12/2026): la parte de Rociados pegada en la base
-       Dengue (plataforma) también es reporte de acción. Si el caso ya
-       tiene actividad ahí —aunque haya sido después de 72 h— NO es
-       pendiente ni «sin rociado»: pendiente es solo el caso sin
-       ningún reporte. Antes esos casos contaban como pendientes en
-       la notificación cuando su folio no venía en la descarga RC. */
+    
     if (c.enPlataforma || c.casaCasoPlat || c.fRociadoPlat) {
       if (!r) r = {};
       if (!r.casaCaso && c.casaCasoPlat) r = Object.assign({}, r, { casaCaso: c.casaCasoPlat });
@@ -4609,8 +4466,7 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
       var diasResp = C.diasEntre(fNotif, r.fecha);
       if (diasResp <= 3) dentro72++;
       else { fuera72++;
-        /* Trabajado pero fuera del indicador (>72 h): NO es pendiente
-           ni «sin rociado»; va a su apartado propio. */
+        
         fueraIndicador.push({ folio: c.folio, jur: c.jur, sem: c.sem,
           diag: c.diagProbable || c.diagFinal || c.diag || '',
           colonia: c.colonia || '', municipio: c.municipio || '',
@@ -4637,13 +4493,7 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
 
 
 
-/* v3.0 (Ruben, 21/12/2026): universo correcto de pendientes.
-   La descarga SINAVE trae casos más nuevos que la base Dengue y no
-   trae la parte de Rociados/plataforma; cruzarla sola contra RC
-   inflaba los pendientes (reportó 23). El universo es la UNIÓN de
-   base Dengue + SINAVE por folio VEC_ID, conservando el estado de
-   plataforma conocido de la base Dengue. Pendiente sigue siendo
-   solo el caso sin ningún reporte. */
+
 function casosParaPendientes(dengue, sinave) {
   var porFolio = {}, orden = [];
   (dengue || []).forEach(function (c) {
@@ -4655,8 +4505,7 @@ function casosParaPendientes(dengue, sinave) {
     var a = porFolio[c.folio];
     if (!a) { porFolio[c.folio] = c; orden.push(c.folio); return; }
     if (a.enPlataforma || a.casaCasoPlat || a.fRociadoPlat) return;
-    /* SINAVE más nuevo pero sin plataforma: conserva datos frescos
-       y cualquier estado de rociado ya conocido. */
+    
     porFolio[c.folio] = Object.assign({}, a, c, {
       edoRes: c.edoRes || a.edoRes || '', desEdoRes: c.desEdoRes || a.desEdoRes || '',
       enPlataforma: !!a.enPlataforma, casaCasoPlat: a.casaCasoPlat || '',
@@ -4666,9 +4515,7 @@ function casosParaPendientes(dengue, sinave) {
   return orden.map(function (f) { return porFolio[f]; });
 }
 
-/* Ovitrampas instaladas oficiales (imagen de Ruben, 21/12/2026):
-   lecturas semanales esperadas por jurisdicción y municipio; de ahí
-   se calcula lo esperado al mes y al trimestre. Total 15,824. */
+
 var OVITRAMPAS_OFICIAL = [
   { jur: 1, meta: 3268, municipios: [['Monterrey Norte', 3268]] },
   { jur: 2, meta: 3484, municipios: [['Monterrey Centro', 704],
@@ -4683,10 +4530,7 @@ var OVITRAMPAS_OFICIAL = [
   { jur: 8, meta: 156, municipios: [['Dr. Arroyo', 156]] }
 ];
 
-/* --- v2.8: casos notificados en el día (Ruben, 21/12/2026) ---
-   Recientes = notificados HOY (FEC_NOTIF_JUR), con sus folios. Si hoy
-   no hay ninguno en la base, se reporta también el día más reciente
-   con notificaciones para acceso rápido, etiquetado como tal. */
+
 function fechaHoyLocal(d) {
   d = d || new Date();
   return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) +
@@ -4712,8 +4556,7 @@ function casosNotificadosDia(casos, jurs, hoyISO) {
   return { fecha: hoyISO, hoy: hoy.sort(ordenar),
     ultimaFecha: ultimaFecha, ultimos: ultimos.sort(ordenar) };
 }
-/* Dona de diagnósticos (imagen de Ruben): DCSA/DG/DNG por diagnóstico
-   final; sin diagnóstico final = PENDIENTE; cualquier otro = OTROS. */
+
 function clasificarDiagFinal(c) {
   var d = norm((c && c.diagFinal) || '');
   if (!d || /PENDIENTE|SIN DIAGNOSTICO|EN ESTUDIO/.test(d)) return 'PENDIENTE';
@@ -4728,9 +4571,7 @@ function donaDiagnosticos(casos) {
   (casos || []).forEach(function (c) { conteo[clasificarDiagFinal(c)]++; });
   return orden.map(function (k) { return { clave: k, n: conteo[k] }; });
 }
-/* Atención a casos por jurisdicción (estatal, imagen de Ruben):
-   SINAVE, plataforma (con reporte de acción) y pendientes SOLO sin
-   ningún reporte. */
+
 function atencionPorJurisdiccion(casos, rc) {
   var pend = foliosPendientes(casos || [], rc || [], null);
   var pendPorJur = {};
@@ -4741,7 +4582,7 @@ function atencionPorJurisdiccion(casos, rc) {
   for (var j = 1; j <= 8; j++) {
     var dj = (casos || []).filter(function (c) {
       return c.jur === j && !esForaneoExcluido(c); });
-    /* Plataforma = reporte en la base Dengue o folio en descarga RC. */
+    
     var folios = {};
     (rc || []).forEach(function (r) {
       String(r.folio || '').split(/[,\s]+/).forEach(function (f) {
@@ -4758,12 +4599,10 @@ function atencionPorJurisdiccion(casos, rc) {
   return filas;
 }
 
-/* --- recomendaciones de colonias a trabajar ---
-   Puntaje: casos recientes (últimas 4 semanas de la base) ponderados
-   por diagnóstico + PHMR alto de la zona. */
+
 function coloniasRecomendadas(dengue, ovitrampas, semanaOvi, jurs, poligonos) {
   var semMax = semanaActual(dengue) || 0;
-  /* ventana reciente: 4 semanas, se amplía si hay muy pocos casos */
+  
   var ventana = 4;
   while (ventana < 16) {
     var cuenta = (dengue || []).filter(function (c) {
@@ -4785,7 +4624,7 @@ function coloniasRecomendadas(dengue, ovitrampas, semanaOvi, jurs, poligonos) {
     if (/GRAVE/.test(d) && !/NO GRAVE/.test(d)) m.graves++;
     else if (/ALARMA/.test(d)) m.alarma++;
   });
-  /* PHMR por municipio como contexto de la colonia */
+  
   if (ovitrampas && semanaOvi) {
     var porMun = {};
     phmrPorManzana(ovitrampas, semanaOvi, jurs, poligonos).forEach(function (m) {
@@ -4806,21 +4645,7 @@ function coloniasRecomendadas(dengue, ovitrampas, semanaOvi, jurs, poligonos) {
 }
 
 
-/* --- rendimientos del personal vs mínimos CENAPRECE 2024 ---
-   Mínimos de las guías operativas de Arbovirosis 2024 (4ª edición,
-   sept. 2024): nebulización UBV promedio mínimo 60 ha por máquina
-   pesada (Ruben evalúa con 65 ha por nebulizador, valor por defecto
-   editable); rociado domiciliario 25-30 viviendas por equipo
-   motorizado/jornada; control larvario mínimo 30 casas trabajadas
-   por aplicativo/día; ovitrampas mínimo 40 ovitrampas o 10 manzanas
-   diarias (200/semana); estudio entomológico mínimo 30 casas por
-   aplicativo (encuesta). Todos editables en Ajustes.
-   Personal: la única identificación en las bases de control es el
-   RFC del operador/aplicativo (confirmado por Ruben, 15/12/2026);
-   se agrupa por persona (fecha + RFC) solo para esta sección.
-   Nebulización: cada registro es un operativo con su folio que puede
-   trabajar diferentes sectores; el rendimiento se evalúa por folio
-   de operativo (suma de sus sectores) y por nebulizador (RFC). */
+
 var RENDIMIENTOS_DEFECTO = { nebulizacionHa: 65, rociadoCasas: 25,
   larvarioCasas: 30, entomologiaCasas: 30, ovitrampasDia: 40,
   poligonoHa: 65 };
@@ -4835,9 +4660,7 @@ function jornadas(registros, jurs, valorFn) {
   return Object.keys(map).map(function (k) { return map[k]; })
     .sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); });
 }
-/* RFCs de un registro: la celda puede traer varios operadores
-   separados por coma; el valor se reparte entre ellos para no
-   duplicar el trabajo al evaluar por persona. */
+
 function rfcsDeRegistro(r) {
   var txt = String((r && r.rfcOperador) || '').toUpperCase();
   var encontrados = txt.match(/[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}/g);
@@ -4845,7 +4668,7 @@ function rfcsDeRegistro(r) {
   txt = txt.trim();
   return txt ? [txt] : [];
 }
-/* Jornadas-persona: fecha + RFC, sumando el valor de sus registros. */
+
 function jornadasPersona(registros, jurs, valorFn) {
   var map = {};
   filtrar(registros || [], jurs).forEach(function (r) {
@@ -4881,8 +4704,7 @@ function resumenRendimiento(lista, minimo) {
     pct: cumplen / lista.length * 100, minimo: minimo, lista: lista,
     personas: [], nPersonas: 0 };
 }
-/* Agrega por persona sus jornadas: promedio, % de jornadas que
-   cumplen el mínimo y semáforo. Orden: primero quien menos cumple. */
+
 function personasDeJornadas(jornadasPersonaLista, minimo) {
   var map = {};
   (jornadasPersonaLista || []).forEach(function (j) {
@@ -4914,8 +4736,7 @@ function conPersonas(resumen, registros, jurs, valorFn, minimo) {
     ? cumplenP / resumen.nPersonas * 100 : null;
   return resumen;
 }
-/* Operativos de nebulización agrupados por folio: un folio puede
-   traer varios registros (sectores) y se suma su trabajo completo. */
+
 function operativosNebulizacion(registros, jurs) {
   var map = {};
   filtrar(registros || [], jurs).forEach(function (r) {
@@ -4958,14 +4779,13 @@ function rendimientos(datasets, jurs, mins) {
     larvario: conPersonas(resumenRendimiento(
       jornadas(datasets.larvario, jurs, valorLarvario), mins.larvarioCasas),
       datasets.larvario, jurs, valorLarvario, mins.larvarioCasas),
-    /* La descarga de estudio entomológico no trae RFC de aplicativo
-       (solo usuario de captura): se evalúa por jornada-jurisdicción. */
+    
     entomologia: resumenRendimiento(jornadas(datasets.entomologico, jurs,
       function (r) { return r.casasRevisadas || 0; }), mins.entomologiaCasas),
     mins: mins
   };
 }
-/* --- hotspots: riesgo entomológico + epidemiológico por manzana/zona --- */
+
 function hotspots(dengue, ovitrampas, semanaOvi, jurs, poligonos, pendientes) {
   var manzanas = (ovitrampas && semanaOvi)
     ? phmrPorManzana(ovitrampas, semanaOvi, jurs, poligonos) : [];
@@ -4986,20 +4806,19 @@ function hotspots(dengue, ovitrampas, semanaOvi, jurs, poligonos, pendientes) {
         if (dLat * dLat + dLon * dLon <= 1) { cerca++;
           if (/GRAVE/.test(norm(c.diagProbable)) && !/NO GRAVE/.test(norm(c.diagProbable))) graves++; }
       });
-      var phmr = m.huevos; /* por manzana revisada */
+      var phmr = m.huevos; 
       var puntaje = Math.min(phmr, 200) / 2 + cerca * 12 + graves * 20;
       return { clave: m.manzana, municipio: m.municipio || '', jur: m.jur,
         lat: m.lat, lon: m.lon, phmr: phmr, huevos: m.huevos,
         casosCerca: cerca, gravesCerca: graves, puntaje: puntaje,
         pendientesJur: pendPorJur[m.jur] || 0 };
     }).sort(function (a, b) { return b.puntaje - a.puntaje; });
-  /* sin coordenadas de casos: ranking por PHMR + colonias */
+  
   return { manzanas: lista.slice(0, 15),
     colonias: coloniasRecomendadas(dengue, ovitrampas, semanaOvi, jurs, poligonos).slice(0, 10),
     semanaOvi: semanaOvi, casosRecientes: casosRecientes.length };
 }
-/* Polígono recomendado de nebulización: círculo de área objetivo (ha)
-   centrado en el hotspot; devuelve vértices lat/lon y área real. */
+
 function poligonoNebulizacion(lat, lon, areaHa) {
   areaHa = areaHa || RENDIMIENTOS_DEFECTO.poligonoHa;
   var radioKm = Math.sqrt(areaHa * 10000 / Math.PI) / 1000;
@@ -5014,13 +4833,7 @@ function poligonoNebulizacion(lat, lon, areaHa) {
 }
 
 
-/* Plan de nebulización por manzanas reales: desde el hotspot más
-   caliente se seleccionan manzanas del shapefile (las más cercanas
-   al centro del hotspot) hasta completar el área por nebulizador
-   (65 ha por defecto), sumando el área real de cada manzana (campo
-   AREA HA). Con varios hotspots recomienda el orden de trabajo por
-   nebulizador/jornada, sin repetir manzanas entre planes.
-   geometria: {porClave, lista} de decodificarGeometriaManzanas. */
+
 function distanciaKm(lon1, lat1, lon2, lat2) {
   var dLat = (lat2 - lat1) * 111.32;
   var dLon = (lon2 - lon1) * 111.32 * Math.cos(lat1 * Math.PI / 180);
@@ -5035,8 +4848,7 @@ function planesNebulizacion(hotspotsLista, geometria, areaObjetivoHa, maxPlanes)
     if (planes.length >= maxPlanes) return;
     if (hs.lat == null || hs.lon == null) return;
     if (hs.clave && usadas[hs.clave]) return;
-    /* Candidatas cercanas: se ordenan por distancia al hotspot y se
-       toman hasta completar el área; el radio crece si hace falta. */
+    
     var candidatas = [];
     geometria.lista.forEach(function (m) {
       if (usadas[m.clave]) return;
@@ -5061,17 +4873,11 @@ function planesNebulizacion(hotspotsLista, geometria, areaObjetivoHa, maxPlanes)
   return planes;
 }
 
-/* --- alertas de insumos ---
-   existencias: capturadas a mano ({insecticida,cantidad,...}) y/o base
-   importada ({producto,existencia,presentacion,jur,lote,caducidad}).
-   La base importada se filtra por jurisdicción y solo cuenta existencia > 0.
-   La cifra principal es en presentaciones, como viene en el archivo. */
+
 function alertasCaducidad(lotes, existencias, hoyISO, diasAviso, jurs, equivalencias) {
   diasAviso = diasAviso || 90;
   var items = [];
-  /* Un renglón por folio de cada lote (Ruben, 16/12/2026): si el
-     folio/lote viene combinado con «;», coma o salto de línea, se
-     separa y cada folio lleva la existencia registrada. */
+  
   function foliosDe(valor) {
     var partes = String(valor || '').split(/[;,\n]+/)
       .map(function (x) { return x.trim(); }).filter(Boolean);
@@ -5079,7 +4885,7 @@ function alertasCaducidad(lotes, existencias, hoyISO, diasAviso, jurs, equivalen
   }
   (existencias || []).forEach(function (e) {
     if (!e.caducidad) return;
-    if (e.producto != null) { /* base de existencias importada */
+    if (e.producto != null) { 
       if (!(e.existencia > 0)) return;
       if (jurs && jurs.indexOf(e.jur) < 0) return;
       var eq = equivalenciaPresentacion(e.presentacion, equivalencias);
@@ -5114,10 +4920,7 @@ function alertasCaducidad(lotes, existencias, hoyISO, diasAviso, jurs, equivalen
     .sort(function (a, b) { return a.dias - b.dias; });
 }
 
-/* --- equivalencias presentación -> unidad base (L, kg o piezas) ---
-   1 unidad de existencia = presentación completa. Editables: `ajustes`
-   es un mapa norm(presentación) -> {cantidad, unidad} que manda sobre
-   el cálculo automático. */
+
 function equivalenciaPresentacion(presentacion, ajustes) {
   var p = norm(presentacion);
   if (!p) return null;
@@ -5125,7 +4928,7 @@ function equivalenciaPresentacion(presentacion, ajustes) {
     return { cantidad: ajustes[p].cantidad, unidad: ajustes[p].unidad || 'L', editable: true };
   var m;
   if (/PABELLON/.test(p)) return { cantidad: 1, unidad: 'piezas' };
-  /* caja/cuñete con N sobres/botes/sacos/garrafas de X unidad */
+  
   m = p.match(/(\d+)\s*(SOBRES|BOTES|SACOS|GARRAFAS|BIDONES)\s+DE\s+([\d.]+)\s*(ML|GR|G|KG|LT|LTS|LITROS|L)\b/);
   if (m) {
     var n = parseFloat(m[1]), x = parseFloat(m[3]), u = m[4];
@@ -5134,7 +4937,7 @@ function equivalenciaPresentacion(presentacion, ajustes) {
     if (u === 'KG') return { cantidad: n * x, unidad: 'kg' };
     return { cantidad: n * x, unidad: 'L' };
   }
-  /* tambo/bidón de X litros */
+  
   m = p.match(/(TAMBO|BIDON|GARRAFA)[^0-9]*([\d.]+)\s*(LT|LTS|LITROS|L)\b/);
   if (m) return { cantidad: parseFloat(m[2]), unidad: 'L' };
   m = p.match(/([\d.]+)\s*(LT|LTS|LITROS)\b/);
@@ -5143,7 +4946,7 @@ function equivalenciaPresentacion(presentacion, ajustes) {
   if (m) return { cantidad: parseFloat(m[1]), unidad: 'kg' };
   return null;
 }
-/* Nombre corto en plural para la cifra principal: «81.2 bidones». */
+
 function etiquetaPresentacion(presentacion) {
   var p = norm(presentacion);
   if (/^BIDON/.test(p)) return 'bidones';
@@ -5154,8 +4957,7 @@ function etiquetaPresentacion(presentacion) {
   if (/^GARRAFA/.test(p)) return 'garrafas';
   return 'presentaciones';
 }
-/* Descripción completa en plural: «cajas con 24 botes de 500 gr»,
-   «bidones de 20 lts», «tambos de 208 L». */
+
 function descripcionPresentacion(presentacion) {
   var original = String(presentacion || '').trim();
   var etiqueta = etiquetaPresentacion(original);
@@ -5164,15 +4966,12 @@ function descripcionPresentacion(presentacion) {
   if (/^\d/.test(resto)) resto = 'de ' + resto;
   return etiqueta + ' ' + resto.charAt(0).toLowerCase() + resto.slice(1);
 }
-/* Clave canónica de producto para cruzar existencias con consumo. */
+
 function claveProducto(nombre) {
   return norm(nombre).replace(/\bAL\b/g, ' ').replace(/GRANULADO/g, 'GRANULAR')
     .replace(/[^A-Z0-9%+. ]/g, ' ').replace(/\s+/g, ' ').trim();
 }
-/* Consumo reciente comparable por producto, convertido a unidad base.
-   Nebulización: «Insecticida consumido» en ml -> L. RC/RI y larvario:
-   gramos -> kg (solo comparable si la existencia es en kg; un líquido
-   en gramos no se convierte a litros sin densidad). */
+
 function consumoReciente(datasets, jurs, semanasVentana) {
   semanasVentana = semanasVentana || 8;
   var map = {};
@@ -5202,9 +5001,7 @@ function consumoReciente(datasets, jurs, semanasVentana) {
   });
   return map;
 }
-/* Resumen de existencias por producto+presentación.
-   Cifra principal en presentaciones; equivalente en L/kg secundario;
-   semanas restantes contra el ritmo de consumo reciente comparable. */
+
 function resumenExistencias(registros, jurs, equivalencias, datasets) {
   var consumo = datasets ? consumoReciente(datasets, jurs) : {};
   var map = {};
@@ -5235,7 +5032,7 @@ function resumenExistencias(registros, jurs, equivalencias, datasets) {
       g.semanasRestantes = g.equivalente / c.porSemana;
     } else {
       g.consumoPorSemana = null; g.semanasRestantes = null;
-      /* ¿hay consumo del producto en otra unidad no comparable? */
+      
       var otra = Object.keys(consumo).filter(function (ck) {
         return ck.indexOf(claveProducto(g.producto) + '|') === 0;
       })[0];
@@ -5247,8 +5044,7 @@ function resumenExistencias(registros, jurs, equivalencias, datasets) {
       (b.semanasRestantes == null ? 1e9 : b.semanasRestantes);
   });
 }
-/* Semáforo de caducidad (definición de Ruben, 16/12/2026):
-   verde > 1 año, amarillo 6-12 meses, naranja < 6 meses, rojo vencido. */
+
 function semaforoCaducidad(dias) {
   if (dias == null) return { clave: 'sinfecha', etiqueta: 'sin fecha', color: '#90a4ae' };
   if (dias < 0) return { clave: 'rojo', etiqueta: 'vencido', color: '#c62828' };
@@ -5256,13 +5052,10 @@ function semaforoCaducidad(dias) {
   if (dias <= 365) return { clave: 'amarillo', etiqueta: '6 a 12 meses', color: '#f9a825' };
   return { clave: 'verde', etiqueta: 'más de 1 año', color: '#2e7d32' };
 }
-/* Gasto total por insecticida sumando actividades (unidades según base),
-   con el detalle de folios gastados/utilizados y su gasto (Ruben,
-   16/12/2026: al tocar el insecticida se despliegan los folios). */
+
 function gastoPorInsecticida(datasets, jurs) {
   var map = {};
-  /* El folio que pide Ruben es el del insecticida utilizado
-     (columna «Folio Insecticida»), no el de operativo (16/12/2026). */
+  
   function folioDe(r, actividad) {
     return r.folioInsecticida || '';
   }
@@ -5274,11 +5067,7 @@ function gastoPorInsecticida(datasets, jurs) {
       if (!map[k]) map[k] = { insecticida: nombre, total: 0, porActividad: {}, folios: [] };
       map[k].total += num(r[campoConsumo]);
       map[k].porActividad[actividad] = (map[k].porActividad[actividad] || 0) + num(r[campoConsumo]);
-      /* Folio individual siempre: si una base vieja trae folios
-         combinados con «;» (DESCARGA NEB sin NEBU PLATAFORMA), se
-         separa en un renglón por folio repartiendo el gasto, para
-         no mostrar combinados; con NEBU PLATAFORMA cada folio ya
-         trae su gasto exacto y esto no se activa. */
+      
       var foliosInd = String(folioDe(r, actividad) || '—').split(';')
         .map(function (x) { return x.trim(); }).filter(Boolean);
       if (!foliosInd.length) foliosInd = ['—'];
@@ -5291,8 +5080,7 @@ function gastoPorInsecticida(datasets, jurs) {
       });
     });
   }
-  /* Gasto de nebulización: NEBU PLATAFORMA (folio por folio) si la
-     base la trae; si no, DESCARGA NEB como antes. Nunca ambas. */
+  
   add(datasets.gastoNebu && datasets.gastoNebu.length ?
       datasets.gastoNebu : datasets.nebulizacion, 'Nebulización', 'consumo');
   add(datasets.rc, 'RC', 'gramos');
@@ -5304,13 +5092,7 @@ function gastoPorInsecticida(datasets, jurs) {
   }).sort(function (a, b) { return b.total - a.total; });
 }
 
-/* Avance por folio de lote (Ruben, 22/12/2026): cada folio de
-   insecticida es una presentación (p. ej. bidón de Malatión 40% de
-   20 L); se suma lo reportado en todas las actividades, se compara
-   contra su presentación y al completarse el folio se da de baja y
-   ya no se reporta más gasto de él. Ejemplo de Ruben: folio 32367
-   reporta 15 L, faltan 5 L para completar el bidón de 20 L.
-   Nebulización reporta ml -> L; RC/RI/larvario gramos -> kg. */
+
 function avanceFoliosLote(datasets, existencias, jurs, equivalencias) {
   var capacidadPorProducto = {};
   (existencias || []).forEach(function (e) {
@@ -5373,7 +5155,7 @@ function avanceFoliosLote(datasets, existencias, jurs, equivalencias) {
   });
 }
 
-/* Casos nuevos SINAVE: folios que no estaban en la importación anterior. */
+
 function casosNuevos(anteriores, nuevos, jurs) {
   var prev = {};
   (anteriores || []).forEach(function (c) { prev[c.folio] = true; });
@@ -5382,10 +5164,7 @@ function casosNuevos(anteriores, nuevos, jurs) {
   });
 }
 
-/* Notificación SINAVE v2.9: casos NUEVOS notificados hoy, con folio
-   (FOL_ID si viene), colonia y jurisdicción. nuevos = folios que no
-   estaban en la importación anterior y cuya notificación es de hoy;
-   yaNotificados evita repetir el aviso en sincronizaciones del día. */
+
 function casosNuevosDelDia(anteriores, nuevos, jurs, hoyISO, yaNotificados) {
   hoyISO = hoyISO || fechaHoyLocal();
   var prev = {}, avisados = {};
@@ -5398,15 +5177,7 @@ function casosNuevosDelDia(anteriores, nuevos, jurs, hoyISO, yaNotificados) {
       (!jurs || jurs.indexOf(c.jur) >= 0);
   });
 }
-/* Notificación SINAVE general v3.1 (Ruben, 22/12/2026): resumen
-   ESTATAL de la descarga de hoy contra la anterior: casos nuevos
-   notificados (folios que no venían) y confirmados nuevos
-   (diagnóstico final confirmado que antes no estaba confirmado),
-   sin filtrar a las jurisdicciones del usuario y también en cero.
-   Solo conteos operativos por padecimiento/jurisdicción; nunca datos
-   personales. Ojo: a las 6:45 la descarga trae notificaciones de
-   ayer, por eso se cuenta el cambio entre descargas y no solo
-   fNotif = hoy. */
+
 function esConfirmadoFinal(c) {
   var d = norm((c && c.diagFinal) || '');
   if (!d || /^(OTROS|PENDIENTE|SIN DIAGNOSTICO|EN ESTUDIO)$/.test(d) ||
@@ -5460,9 +5231,7 @@ function resumenCambiosSinave(nuevos, confirmados) {
   return { nuevos: conteoCambiosSinave(nuevos),
     confirmados: conteoCambiosSinave(confirmados) };
 }
-/* Compatibilidad: conteo de notificados en una fecha (resumen diario
-   guardado); la notificación de la mañana usa cambios entre
-   descargas, arriba. */
+
 function resumenSinaveEstatalDia(casos, hoyISO) {
   hoyISO = hoyISO || fechaHoyLocal();
   var delDia = (casos || []).filter(function (c) {
@@ -5476,9 +5245,7 @@ function textoNotificacionSinaveGeneral(resumen) {
   resumen = resumen || resumenCambiosSinave([], []);
   var nombres = ['Dengue', 'Zika', 'Chikungunya'];
   var n = resumen.nuevos, c = resumen.confirmados;
-  /* Rediseño v3.4 (Ruben): cifras protagonistas, etiquetas cortas y
-     solo padecimientos con movimiento; el desglose por jurisdicción
-     queda en la pestaña SINAVE, no en widget/aviso/notificación. */
+  
   var detalle = nombres.map(function (nombre) {
     return { nombre: nombre,
       nuevos: (n.porPadecimiento[nombre] || {}).total || 0,
@@ -5547,14 +5314,7 @@ C.etiquetaPresentacion = etiquetaPresentacion;
 C.descripcionPresentacion = descripcionPresentacion; C.claveProducto = claveProducto;
 C.consumoReciente = consumoReciente; C.resumenExistencias = resumenExistencias;
 
-/* --- clima (Open-Meteo) y serie semanal PHMR/casos ---
-   Semana epidemiológica según el calendario epidemiológico (DGE):
-   domingo a sábado, y la semana 1 es la primera con al menos 4 días del
-   año nuevo (equivale a la semana que contiene el 4 de enero). Verificado
-   contra la base dengue: 1-3 ene 2026 = semana 53 de 2025 y el domingo
-   4 ene 2026 abre la semana 1 de 2026, igual que la SEM de la base.
-   Cuando la base ya trae la semana calculada se respeta la de la base;
-   este cálculo solo agrupa el clima diario y fechas sin semana. */
+
 var SEDES_JUR = {
   1: { nombre: 'Monterrey', lat: 25.6866, lon: -100.3161 },
   2: { nombre: 'San Nicolás de los Garza', lat: 25.7417, lon: -100.3022 },
@@ -5565,11 +5325,11 @@ var SEDES_JUR = {
   7: { nombre: 'Montemorelos', lat: 25.1872, lon: -99.8269 },
   8: { nombre: 'Dr. Arroyo', lat: 23.6667, lon: -100.1833 }
 };
-function inicioSemana1Epi(anio) { /* domingo que abre la semana 1 */
+function inicioSemana1Epi(anio) { 
   var ene4 = new Date(Date.UTC(anio, 0, 4, 12));
   return new Date(ene4.getTime() - ene4.getUTCDay() * 86400000);
 }
-function anioSemanaEpidemiologica(fecha) { /* 'YYYY-MM-DD' -> {anio, sem} */
+function anioSemanaEpidemiologica(fecha) { 
   var d = new Date(Date.parse(fecha + 'T12:00:00Z'));
   var anio = d.getUTCFullYear();
   if (d < inicioSemana1Epi(anio)) anio--;
@@ -5577,14 +5337,10 @@ function anioSemanaEpidemiologica(fecha) { /* 'YYYY-MM-DD' -> {anio, sem} */
   var sem = Math.floor((d - inicioSemana1Epi(anio)) / (7 * 86400000)) + 1;
   return { anio: anio, sem: sem };
 }
-function semanaEpidemiologica(fecha) { /* 'YYYY-MM-DD' -> 1..53 */
+function semanaEpidemiologica(fecha) { 
   return anioSemanaEpidemiologica(fecha).sem;
 }
-/* daily: {time:[], temperature_2m_mean:[], precipitation_sum:[]}
-   -> {sem: {temp: media °C, lluvia: mm acumulados, dias}}
-   Si se pasa `anio`, solo cuentan los días de ese año epidemiológico
-   (la descarga incluye unos días de diciembre/enero vecinos para
-   completar la primera y la última semana). */
+
 function agruparClimaSemanal(daily, anio) {
   var map = {};
   if (!daily || !daily.time) return map;
@@ -5607,8 +5363,7 @@ function agruparClimaSemanal(daily, anio) {
   });
   return map;
 }
-/* Serie por semana: PHMR (ovitrampas) + probables + confirmados (dengue).
-   Una sola pasada sobre trampas: jurisdicción por polígono una vez. */
+
 var _cacheSerie = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
 function serieSemanal(dengue, ovitrampas, jurs, poligonos) {
   var claveCache = (jurs ? jurs.join(',') : 'todo');
@@ -5633,7 +5388,7 @@ function serieSemanalSinCache(dengue, ovitrampas, jurs, poligonos) {
     if (/DENGUE/.test(norm(c.diagProbable))) semanas[c.sem].probables++;
     if (/DENGUE/.test(norm(c.diagFinal))) semanas[c.sem].confirmados++;
   });
-  var manzanas = {}; /* manzana -> {sem: huevos} */
+  var manzanas = {}; 
   (ovitrampas || []).forEach(function (t) {
     var jur = jurTrampa(t, poligonos);
     if (jurs && jurs.indexOf(jur) < 0) return;
@@ -5657,14 +5412,13 @@ function serieSemanalSinCache(dengue, ovitrampas, jurs, poligonos) {
   }).sort(function (a, b) { return a.sem - b.sem; });
 }
 
-/* --- v2.3: rendimiento por semana, periodos e indicadores --- */
+
 function semanaDeRegistro(r) {
   if (r.sem != null) return r.sem;
   var f = r.fecha || r.fechaColecta;
   return f ? semanaEpidemiologica(f) : null;
 }
-/* Rendimiento por persona y semana: para cada RFC, sus jornadas y
-   promedio por jornada en cada semana seleccionada (individual). */
+
 function rendimientoPorSemana(registros, jurs, valorFn, minimo, semanasSel) {
   var jp = jornadasPersona(registros, jurs, valorFn);
   var semanasSet = {};
@@ -5706,22 +5460,20 @@ function rendimientoPorSemana(registros, jurs, valorFn, minimo, semanasSel) {
   return { semanasDisponibles: semanas, semanas: sel, personas: personas,
     minimo: minimo };
 }
-/* Periodo (semanal/mensual/trimestral) de una semana epidemiológica:
-   el mes se toma del miércoles de la semana (mitad de semana). */
+
 var MESES_CORTOS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 function periodoDeSemana(sem, anio, tipo) {
   if (tipo === 'semanal' || !tipo)
     return { clave: 'S' + sem, etiqueta: 'Sem ' + sem, orden: sem };
   var inicio = inicioSemana1Epi(anio).getTime() + (sem - 1) * 7 * 86400000;
   var medio = new Date(inicio + 3 * 86400000);
-  var mes = medio.getUTCMonth(); /* 0-11 */
+  var mes = medio.getUTCMonth(); 
   if (tipo === 'mensual')
     return { clave: 'M' + (mes + 1), etiqueta: MESES_CORTOS[mes], orden: mes + 1 };
   var tri = Math.floor(mes / 3) + 1;
   return { clave: 'T' + tri, etiqueta: 'Trim ' + tri, orden: tri };
 }
-/* Agrupa filas semanales [{sem, ...campos numéricos}] por periodo,
-   sumando los campos indicados. */
+
 function agruparPorPeriodo(filasSem, anio, tipo, campos) {
   var map = {};
   (filasSem || []).forEach(function (f) {
@@ -5739,9 +5491,7 @@ function agruparPorPeriodo(filasSem, anio, tipo, campos) {
   return Object.keys(map).map(function (k) { return map[k]; })
     .sort(function (a, b) { return a.orden - b.orden; });
 }
-/* Porcentaje de lectura de ovitrampas por semana: lecturas reales /
-   trampas esperadas (manzanas del catálogo en las jurisdicciones × 4).
-   Con el archivo georreferenciado cada registro es una trampa. */
+
 function lecturaOvitrampas(trampas, jurs, poligonos) {
   var manzanasSet = {}, trampasEsperadas = 0;
   var porSem = {};
@@ -5777,8 +5527,7 @@ function lecturaOvitrampas(trampas, jurs, poligonos) {
   return { filas: filas, trampasEsperadas: trampasEsperadas,
     manzanas: Object.keys(manzanasSet).length };
 }
-/* Localidades trabajadas por mes (entomología / entomovirología):
-   indicador de Ruben: 2 localidades al mes. */
+
 function localidadesPorMes(registros, jurs, anio) {
   var map = {};
   filtrar(registros || [], jurs).forEach(function (r) {
@@ -5807,8 +5556,7 @@ function localidadesPorMes(registros, jurs, anio) {
       registros: g.registros, cumple: Object.keys(g.localidades).length >= 2 };
   }).sort(function (a, b) { return a.mes - b.mes; });
 }
-/* Indicador federal jur. 7 Montemorelos (control larvario): avance
-   mensual contra 7 sectores, 22 manzanas y 88 casas. */
+
 function indicadorFederalMontemorelos(larvario) {
   var map = {};
   (larvario || []).forEach(function (r) {
@@ -5840,11 +5588,8 @@ function indicadorFederalMontemorelos(larvario) {
       cumple: nSec >= 7 && nMan >= 22 && g.casas >= 88 };
   }).sort(function (a, b) { return a.mes - b.mes; });
 }
-/* --- v3.8 (Ruben, 22/12/2026) --- */
-/* Perímetro de una zona recomendada: envolvente convexa de los
-   vértices de sus manzanas, para delimitar hasta dónde llega cada
-   jornada cuando las zonas están seguidas. puntos: [[lon,lat],...]
-   Devuelve anillo cerrado [[lon,lat],...] o []. */
+
+
 function envolventeConvexa(puntos) {
   var pts = (puntos || []).filter(function (p) {
     return p && p[0] != null && p[1] != null;
@@ -5891,10 +5636,7 @@ function escaparXml(s) {
       "'": '&apos;', '"': '&quot;' }[c];
   });
 }
-/* KML válido para Google Earth/QGIS. capas: [{nombre, placemarks:
-   [{nombre, descripcion, tipo:'poligono'|'punto', puntos:[[lon,lat]],
-   color:'aabbggrr' KML}]}]. Sin datos personales: quien llama decide
-   qué capas visibles entran. */
+
 function generarKML(capas, nombreDocumento) {
   var estilos = {}, listaEstilos = [];
   function estiloDe(color) {
@@ -5954,8 +5696,7 @@ function generarKML(capas, nombreDocumento) {
   out.push('</Document></kml>');
   return out.join('\n');
 }
-/* Buscar un folio VEC_ID: caso + estado de rociado, sin datos
-   personales. Pendiente solo si no hay ningún reporte. */
+
 function buscarFolio(folio, casos, rc, hoyISO) {
   var buscado = String(folio || '').trim();
   if (!buscado) return null;
@@ -5990,8 +5731,7 @@ function buscarFolio(folio, casos, rc, hoyISO) {
   return { encontrado: true, folio: buscado, caso: caso,
     estadoRociado: estado, detalle: detalle };
 }
-/* Aviso de bases viejas: última importación por tipo contra hoy.
-   datos: tipo -> {anios:{anio:{importado}}}; nombres: tipo->etiqueta. */
+
 function basesViejas(datos, nombres, hoyISO, diasLimite) {
   hoyISO = hoyISO || fechaHoyLocal();
   diasLimite = diasLimite == null ? 7 : diasLimite;
@@ -6010,7 +5750,7 @@ function basesViejas(datos, nombres, hoyISO, diasLimite) {
   });
   return viejas.sort(function (a, b) { return b.dias - a.dias; });
 }
-/* Resumen corto del día para WhatsApp, sin datos de pacientes. */
+
 function textoResumenDia(d) {
   d = d || {};
   var lineas = ['Vectores Estatal · resumen del ' + (d.fecha || '')];
@@ -6024,9 +5764,7 @@ function textoResumenDia(d) {
   return lineas.join('\n');
 }
 
-/* Ruta del día: pendientes con coordenadas ordenados por cercanía
-   (vecino más cercano desde el pendiente más próximo al centro de
-   la zona). puntos: [{folio, lon, lat, ...}]. */
+
 function rutaCercania(puntos) {
   var lista = (puntos || []).filter(function (p) {
     return p && p.lon != null && p.lat != null;
@@ -6057,7 +5795,7 @@ function rutaCercania(puntos) {
   }
   return { orden: orden, totalKm: total };
 }
-/* Comparativa simple con flecha: sube/baja/igual y diferencia. */
+
 function comparativa(actual, anterior) {
   if (actual == null || anterior == null || isNaN(actual) || isNaN(anterior))
     return { flecha: '—', diferencia: null, texto: 'sin dato anterior' };
@@ -6069,10 +5807,7 @@ function comparativa(actual, anterior) {
       ' vs ' + anterior };
 }
 
-/* Georreferenciación de casos por jurisdicción (v3.9, gráfica estilo
-   la de Ruben): SI/NO salen de la columna CANTIDAD de la matriz
-   georreferenciada; S/R no entra en la gráfica (como en su imagen)
-   pero se cuenta aparte. pct = SI de SI+NO. */
+
 function georreferenciacionPorJur(registros) {
   var filas = [];
   for (var j = 1; j <= 8; j++)
@@ -6109,16 +5844,160 @@ C.envolventeConvexa = envolventeConvexa; C.perimetroPlan = perimetroPlan;
 C.generarKML = generarKML; C.buscarFolio = buscarFolio;
 C.basesViejas = basesViejas; C.textoResumenDia = textoResumenDia;
 C.rutaCercania = rutaCercania; C.comparativa = comparativa;
+
+
+function digitosGeo(v) { return String(v == null ? '' : v).replace(/\D/g, ''); }
+function padGeo(v, n) {
+  var d = digitosGeo(v);
+  while (d.length < n) d = '0' + d;
+  return d.slice(-n);
+}
+
+function claveManzanaDe(r) {
+  if (!r) return null;
+  var larga = digitosGeo(r.claveGeo || '');
+  if (larga.length >= 17) return larga.slice(0, 17);
+  var clave = digitosGeo(r.clave || '');
+  if (clave.length >= 17) return clave.slice(0, 17);
+  if (clave.length === 13 && digitosGeo(r.manzana))
+    return clave + padGeo(r.manzana, 4);
+  if (digitosGeo(r.municipioClave) && digitosGeo(r.sector) &&
+      digitosGeo(r.manzana))
+    return '19' + padGeo(r.municipioClave, 3) +
+      padGeo(r.localidadClave || 1, 4) + padGeo(r.sector, 4) +
+      padGeo(r.manzana, 4);
+  return null;
+}
+
+function sectoresDeRegistro(r) {
+  if (!r) return [];
+  var fuente = r.sectores != null && String(r.sectores).trim() !== ''
+    ? r.sectores : r.sector;
+  var lista = String(fuente == null ? '' : fuente).split(/[;,\s]+/)
+    .map(function (x) { return parseInt(x, 10); })
+    .filter(function (x) { return x > 0; });
+  if (!lista.length) {
+    var clave = digitosGeo(r.claveGeo || r.clave || '');
+    if (clave.length >= 13) {
+      var sec = parseInt(clave.slice(9, 13), 10);
+      if (sec > 0) lista.push(sec);
+    }
+  }
+  return lista;
+}
+
+function indiceSectores(secciones) {
+  var idx = {};
+  (secciones || []).forEach(function (sec) {
+    if (!idx[sec.seccion]) idx[sec.seccion] = [];
+    idx[sec.seccion].push(sec);
+  });
+  return idx;
+}
+function poligonoSector(sector, jur, idxSectores) {
+  var candidatos = (idxSectores || {})[sector] || [];
+  if (!candidatos.length) return null;
+  if (candidatos.length === 1) return candidatos[0];
+  for (var i = 0; i < candidatos.length; i++)
+    if (jur && candidatos[i].jur === jur) return candidatos[i];
+  return candidatos[0];
+}
+
+function resolverGeometriaAccion(r, geoManzanas, idxSectores) {
+  var claveMz = claveManzanaDe(r);
+  if (claveMz && geoManzanas && geoManzanas.porClave &&
+      geoManzanas.porClave[claveMz])
+    return { nivel: 'manzana', clave: claveMz,
+      poligono: geoManzanas.porClave[claveMz] };
+  var sectores = sectoresDeRegistro(r);
+  for (var i = 0; i < sectores.length; i++) {
+    var pol = poligonoSector(sectores[i], r && r.jur, idxSectores);
+    if (pol) return { nivel: 'sector', clave: 'S' + sectores[i],
+      sector: sectores[i], poligono: pol };
+  }
+  return null;
+}
+
+
+
+function codificarGIF(frames, w, h) {
+  var bytes = [];
+  function pushStr(t) { for (var i = 0; i < t.length; i++) bytes.push(t.charCodeAt(i)); }
+  function push16(v) { bytes.push(v & 255, (v >> 8) & 255); }
+  pushStr('GIF89a'); push16(w); push16(h);
+  bytes.push(0xF7, 0, 0); 
+  for (var i = 0; i < 256; i++) {
+    bytes.push(((i >> 5) & 7) * 36, ((i >> 2) & 7) * 36, (i & 3) * 85);
+  }
+  
+  bytes.push(0x21, 0xFF, 11); pushStr('NETSCAPE2.0');
+  bytes.push(3, 1, 0, 0, 0);
+  (frames || []).forEach(function (frame) {
+    var delay = frame.delayCs || 60;
+    bytes.push(0x21, 0xF9, 4, 0, delay & 255, (delay >> 8) & 255, 0, 0);
+    bytes.push(0x2C); push16(0); push16(0); push16(w); push16(h); bytes.push(0);
+    var rgba = frame.rgba, indices = new Uint8Array(w * h);
+    for (var px = 0, j = 0; px < rgba.length; px += 4, j++) {
+      indices[j] = ((rgba[px] >> 5) << 5) | ((rgba[px + 1] >> 5) << 2) |
+        (rgba[px + 2] >> 6);
+    }
+    bytes.push(8); 
+    
+    var CLEAR = 256, EOI = 257;
+    var dict = {}, dictSize, codeSize, bitBuffer = 0, bitCount = 0;
+    var salida = [];
+    function emitir(codigo) {
+      bitBuffer |= codigo << bitCount;
+      bitCount += codeSize;
+      while (bitCount >= 8) {
+        salida.push(bitBuffer & 255);
+        bitBuffer >>= 8; bitCount -= 8;
+      }
+    }
+    function reiniciar() {
+      dict = {}; dictSize = 258; codeSize = 9;
+    }
+    reiniciar(); emitir(CLEAR);
+    var prefijo = String(indices[0]);
+    for (var k = 1; k < indices.length; k++) {
+      var c = indices[k];
+      var clave = prefijo + ',' + c;
+      if (dict[clave] != null) { prefijo = clave; continue; }
+      emitir(prefijo.indexOf(',') < 0 ? +prefijo : dict[prefijo]);
+      if (dictSize < 4096) {
+        dict[clave] = dictSize++;
+        if (dictSize > (1 << codeSize) && codeSize < 12) codeSize++;
+      } else {
+        emitir(CLEAR); reiniciar();
+      }
+      prefijo = String(c);
+    }
+    emitir(prefijo.indexOf(',') < 0 ? +prefijo : dict[prefijo]);
+    emitir(EOI);
+    if (bitCount > 0) salida.push(bitBuffer & 255);
+    for (var b = 0; b < salida.length; b += 255) {
+      var bloque = salida.slice(b, b + 255);
+      bytes.push(bloque.length);
+      for (var q = 0; q < bloque.length; q++) bytes.push(bloque[q]);
+    }
+    bytes.push(0);
+  });
+  bytes.push(0x3B);
+  return new Uint8Array(bytes);
+}
+
 C.georreferenciacionPorJur = georreferenciacionPorJur;
+C.codificarGIF = codificarGIF;
+C.claveManzanaDe = claveManzanaDe; C.sectoresDeRegistro = sectoresDeRegistro;
+C.indiceSectores = indiceSectores; C.resolverGeometriaAccion = resolverGeometriaAccion;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* Vectores Estatal — interfaz. Datos locales (IndexedDB), sin servidor. */
+<script>
 (function () {
 'use strict';
 var C = window.TVCore;
 var POLIGONOS = window.TV_POLIGONOS || [];
-/* Catálogo embebido clave de manzana -> [lon, lat, jur, dx,dy...] para
-   vincular PRIMARIO_OV por clave (no trae coordenadas). */
+
 var CATALOGO_OV_EMBEBIDO = window.TV_CATALOGO_OV || {};
 var $ = function (s, el) { return (el || document).querySelector(s); };
 var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
@@ -6134,8 +6013,7 @@ function fmtDec(n, maxDec) {
   if (n == null || isNaN(n)) return '—';
   return Number(n).toLocaleString('es-MX', { maximumFractionDigits: maxDec == null ? 2 : maxDec });
 }
-/* Existencia en presentaciones (cifra principal, como viene en el archivo)
-   con el equivalente en L/kg como dato secundario. */
+
 function fmtExistencia(cantidad, presentacion, equivalente, unidadBase) {
   var principal = '<b>' + fmtDec(cantidad, 3) + ' ' + esc(C.descripcionPresentacion(presentacion)) + '</b>';
   if (equivalente != null && unidadBase && unidadBase !== 'piezas')
@@ -6150,11 +6028,7 @@ function alertasActuales(dias) {
     jursActivas(), estado.ajustes.equivalencias);
 }
 
-/* ID de cliente OAuth web creado el 22/12/2026 (proyecto
-   vectores-estatal, cuenta de trabajo, sin facturación). No es un
-   secreto: va precargado para que en iPhone solo toquen «Conectar
-   mi cuenta de Google». Editable en Importar por si cambia; si se
-   borra el campo, vuelve este valor por defecto. */
+
 var DRIVE_OAUTH_CLIENT_ID_DEFAULT =
   '303027991343-s1mc8ojakfva5ssfsto57biudbub20fg.apps.googleusercontent.com';
 function clientIdDriveOAuth() {
@@ -6162,9 +6036,9 @@ function clientIdDriveOAuth() {
     DRIVE_OAUTH_CLIENT_ID_DEFAULT;
 }
 
-/* ---------- estado ---------- */
+
 var estado = {
-  datos: {},        /* tipo -> {registros, lotes?, maxSemana?, importado, archivo} */
+  datos: {},        
   ajustes: { jurs: [4, 7], verTodo: false, cortes: { amarillo: 25, naranja: 50, rojo: 100 },
     carpetaDrive: '', carpetaSinave: '', notificaciones: true, configurado: false, equivalencias: {},
     anio: null, anioComparar: null, nombreSupervisor: '', bienvenidaVista: false,
@@ -6179,13 +6053,13 @@ var estado = {
     driveOAuthClientId: DRIVE_OAUTH_CLIENT_ID_DEFAULT, driveOAuthConectado: false,
     driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '' },
   versionDatos: 0,
-  catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
+  catalogoAprendido: {}, 
   existencias: [],
-  clima: {},        /* anio -> jur -> {semanas:{sem:{temp,lluvia}}, actualizado} */
+  clima: {},        
   seccion: 'inicio'
 };
 function jursActivas() { return estado.ajustes.verTodo ? null : estado.ajustes.jurs; }
-/* datos: tipo -> {anios: {anio: {registros, maxSemana, importado, archivo}}, lotes?} */
+
 function aniosDisponibles() {
   var set = {};
   Object.keys(estado.datos).forEach(function (t) {
@@ -6209,19 +6083,14 @@ function datasetAnio(tipo, anio) {
 }
 function regs(tipo, anio) { return datasetAnio(tipo, anio).registros || []; }
 function regsRecientes(tipo) { return regs(tipo, anioMasReciente()); }
-/* Casos SINAVE de los tres padecimientos (v2.9). */
-/* Precisión de Ruben (21/12/2026): las descargas SINAVE viven en su
-   propia carpeta y en datasets separados (sinaveDengue/zika/
-   chikungunya). La base Dengue existente y su parte de
-   Rociados/plataforma NO se modifican; recientes/notificación leen
-   la carpeta SINAVE. Sin descargas SINAVE, respaldo a la base Dengue. */
+
+
 function casosSinaveTodos(anio) {
   var sinave = regs('sinaveDengue', anio).concat(regs('zika', anio),
     regs('chikungunya', anio));
   return sinave.length ? sinave : regs('dengue', anio);
 }
-/* Pendientes con el universo correcto (v3.0): unión base Dengue +
-   descarga SINAVE por folio, plataforma conservada. */
+
 function pendActual(jurs, anio) {
   return C.foliosPendientes(
     C.casosParaPendientes(regs('dengue', anio), regs('sinaveDengue', anio)),
@@ -6231,8 +6100,7 @@ function casosSinaveRecientes() {
   var sinave = casosSinaveDescargaRecientes();
   return sinave.length ? sinave : regsRecientes('dengue');
 }
-/* Solo descargas SINAVE (sin respaldo a la base Dengue): el resumen
-   general de la mañana no debe salir de una base que puede ir atrás. */
+
 function casosSinaveDescargaRecientes() {
   return regsRecientes('sinaveDengue').concat(regsRecientes('zika'),
     regsRecientes('chikungunya'));
@@ -6242,14 +6110,14 @@ function hayDescargasSinaveCompletas() {
     regsRecientes('zika').length && regsRecientes('chikungunya').length);
 }
 var MODO_SYNC_FONDO = /[?&]syncFondo=1/.test(location.search || '');
-/* Existencias: foto actual; se usa el año más reciente importado. */
+
 function existenciasActuales() {
   var anios = Object.keys((estado.datos.existencias || {}).anios || {})
     .map(Number).sort(function (a, b) { return b - a; });
   return anios.length ? regs('existencias', anios[0]) : [];
 }
 function hayDatos() { return Object.keys(estado.datos).length > 0; }
-/* Migración v1.1 -> v1.2: envuelve datasets sin año en su año detectado. */
+
 function migrarDatos() {
   Object.keys(estado.datos).forEach(function (t) {
     var d = estado.datos[t];
@@ -6265,7 +6133,7 @@ function migrarDatos() {
   });
 }
 
-/* ---------- IndexedDB ---------- */
+
 var dbPromise = new Promise(function (resolve, reject) {
   var req = indexedDB.open('tablero-vectorial', 1);
   req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
@@ -6286,11 +6154,7 @@ function kvSet(key, val) {
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('kv', 'readwrite');
       var r = tx.objectStore('kv').put(val, key);
-      /* Resolver solo cuando la transacción confirma: si el guardado
-         falla (cuota, etc.) debe saberse, no fingirse. Antes un fallo
-         silencioso dejaba en el teléfono el dataset viejo (ovitrampas
-         del archivo ligero, semana 32) aunque PRIMARIO_OV ya se había
-         procesado en memoria. */
+      
       tx.oncomplete = function () { resolve(); };
       tx.onerror = function () { reject(tx.error || r.error); };
       tx.onabort = function () { reject(tx.error || new Error('Guardado abortado')); };
@@ -6306,7 +6170,7 @@ function kvDel(key) {
       tx.onerror = function () { resolve(); };
       tx.onabort = function () { resolve(); };
     });
-  }).catch(function () { /* sin IndexedDB no hay nada que borrar */ });
+  }).catch(function () {  });
 }
 function guardarTodo() {
   return Promise.all([guardarDatos(), kvSet('ajustes', estado.ajustes),
@@ -6316,9 +6180,7 @@ var _catalogoOvCompletoCache = null;
 function catalogoOvCompleto() {
   if (_catalogoOvCompletoCache) return _catalogoOvCompletoCache;
   var out = {};
-  /* Base: centroides de manzana del shapefile MANZANAS24CLAVE (v1.6,
-     100,798 manzanas). Encima, el catálogo de trampas georreferenciadas
-     (trae los puntos de cada trampa) y lo aprendido al importar. */
+  
   var manzanas = C.decodificarCatalogoManzanas(window.TV_CATALOGO_MANZANAS || '');
   Object.keys(manzanas).forEach(function (k) { out[k] = manzanas[k]; });
   Object.keys(CATALOGO_OV_EMBEBIDO).forEach(function (k) { out[k] = CATALOGO_OV_EMBEBIDO[k]; });
@@ -6329,12 +6191,9 @@ function catalogoOvCompleto() {
   return out;
 }
 function guardarAjustes() {
-  return kvSet('ajustes', estado.ajustes).catch(function () { /* ajustes: no bloquear */ });
+  return kvSet('ajustes', estado.ajustes).catch(function () {  });
 }
-/* Datos guardados por base (clave 'datos:<tipo>' + índice), no en un
-   solo valor gigante: cada put es chico, un fallo se detecta y no se
-   pierde todo el tablero. Al cargar se migra el formato anterior
-   (un solo 'datos') sin perder nada. */
+
 function guardarDatos() {
   estado.versionDatos++;
   cacheSecciones = {};
@@ -6362,7 +6221,7 @@ function cargarDatosGuardados() {
         return datos;
       });
     }
-    return kvGet('datos'); /* formato anterior a v1.9 */
+    return kvGet('datos'); 
   });
 }
 function mostrarCargando(texto) {
@@ -6376,16 +6235,14 @@ function ocultarCargando() {
   if (el) el.classList.remove('visible');
 }
 
-/* ---------- notificaciones nativas ---------- */
+
 function notificar(titulo, cuerpo, id) {
   if (!estado.ajustes.notificaciones) return;
   if (window.TableroNative && window.TableroNative.notify) {
     window.TableroNative.notify(titulo, cuerpo, id || 1);
     return;
   }
-  /* PWA/navegador: en iPhone solo funciona con la app agregada a la
-     pantalla de inicio (iOS 16.4+) y con permiso concedido; sin
-     garantía de aviso en segundo plano. */
+  
   if (window.Notification && Notification.permission === 'granted') {
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.ready)
@@ -6393,16 +6250,14 @@ function notificar(titulo, cuerpo, id) {
           reg.showNotification(titulo, { body: cuerpo, tag: 've-' + (id || 1) });
         }).catch(function () { new Notification(titulo, { body: cuerpo }); });
       else new Notification(titulo, { body: cuerpo });
-    } catch (e) { /* sin notificaciones en este navegador */ }
+    } catch (e) {  }
   }
 }
 function cancelarNotificacion(id) {
   if (window.TableroNative && window.TableroNative.cancelNotify)
     window.TableroNative.cancelNotify(id || 1);
 }
-/* Aviso flotante dentro de la app (Ruben, 22/12/2026): al tocar
-   «Ver notificación de hoy» el resumen también se ve en pantalla,
-   además de la notificación del sistema. */
+
 function mostrarAvisoFlotante(texto, fecha) {
   if (typeof document === 'undefined' || !document.body) return;
   var viejo = document.getElementById('aviso-flotante');
@@ -6452,8 +6307,7 @@ function fechaCorta(iso) {
     'ago', 'sep', 'oct', 'nov', 'dic'];
   return (+m[3]) + ' ' + meses[+m[2] - 1];
 }
-/* Widget Android SINAVE (v3.2): nuevos probables y confirmados
-   nuevos estatales de la última descarga + fecha. */
+
 function actualizarWidgetSinave(nuevos, confirmados, fecha) {
   if (!(window.TableroNative && window.TableroNative.setSinaveWidget)) return;
   var r = C.resumenCambiosSinave(nuevos || [], confirmados || []);
@@ -6477,8 +6331,7 @@ function esPWAInstalada() {
     window.navigator.standalone === true;
 }
 function resumenDiario() {
-  /* Pendientes del resumen: siempre las jurisdicciones asignadas,
-     aunque la vista esté en «ver todo el estado» (v3.2). */
+  
   var jurs = estado.ajustes.jurs;
   var sinave = C.resumenSinaveEstatalDia(casosSinaveRecientes());
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'), jurs);
@@ -6493,21 +6346,11 @@ function resumenDiario() {
     'ya tienen rociado y no cuentan) · Insumos por caducar ' +
     '(90 días): ' + alertas;
 }
-/* Notificación de casos NO trabajados con rociado a caso: solo los que
-   no tienen actividad reportada (definición de Ruben, 16/12/2026).
-   NO notifican: trabajados fuera de las 72 h, renuentes, ausentes ni
-   no localizados, porque en esos sí se fue a realizar la actividad.
-   Una vez al día al abrir y tras importar/sincronizar (forzar). */
+
 function revisarPendientesRC(forzar) {
   var hoy = C.fechaHoyLocal();
   if (!forzar && localStorage.getItem('tv-ultima-alerta-rc') === hoy) return;
-  /* v3.2 (Ruben, 22/12/2026): la notificación de pendientes es de
-     TUS jurisdicciones asignadas, aunque la vista esté en «ver todo
-     el estado». Antes usaba las jurisdicciones activas: con «ver
-     todo» contaba los pendientes de todo el estado (los 23 que
-     reportó) y la notificación vieja quedaba en la bandeja sin
-     actualizarse. Universo unión base Dengue + SINAVE; pendiente
-     solo sin ningún reporte. */
+  
   var jurs = estado.ajustes.jurs;
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'),
     jurs, hoy);
@@ -6546,7 +6389,7 @@ function actualizarResumenNativo() {
       ultimo.fechaDescarga || ultimo.fecha);
 }
 
-/* ---------- importación ---------- */
+
 function inflateBrowser(data) {
   var ds = new DecompressionStream('deflate-raw');
   var stream = new Blob([data]).stream().pipeThrough(ds);
@@ -6565,12 +6408,8 @@ function hashBuffer(ab) {
   for (var i = 0; i < u8.length; i += paso) { h ^= u8[i]; h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16) + ':' + u8.length;
 }
-/* items: [{name, arrayBuffer:Promise|ArrayBuffer, idDrive?}] */
-/* ---------- PRIMARIO_OV en flujo (v1.5) ----------
-   Fuente por rangos: archivo elegido a mano (File.slice) o caché
-   nativa de Drive (bloques base64 de 1 MB). Solo se descomprime la
-   hoja «PRIMARIO OV» en bloques con DecompressionStream; el XML de
-   533 MB nunca se carga completo. */
+
+
 function fuentePorRangos(tamano, leerRango) {
   return {
     tamano: tamano,
@@ -6623,9 +6462,7 @@ function fuenteDeCacheDrive(archivo, tamano) {
       });
   });
 }
-/* Aprende coordenadas del archivo georreferenciado (respaldo): quedan
-   guardadas para vincular manzanas nuevas de PRIMARIO_OV sin volver a
-   subir ese archivo. Devuelve cuántas claves nuevas entraron. */
+
 function aprenderCatalogoOv(registrosGeo) {
   var porClave = {};
   registrosGeo.forEach(function (t) {
@@ -6653,8 +6490,7 @@ function aprenderCatalogoOv(registrosGeo) {
   _catalogoOvCompletoCache = null;
   return nuevas;
 }
-/* Rellena coordenadas faltantes en los agregados PRIMARIO_OV ya
-   guardados usando el catálogo completo. Devuelve manzanas rellenadas. */
+
 function rellenarCoordenadasPrimario() {
   var catalogo = catalogoOvCompleto();
   var rellenadas = 0;
@@ -6719,8 +6555,7 @@ function importarPrimarioOv(file, salida) {
           lastModified: meta.lastModified || null, size: meta.size || file.tamano || null,
           sync: new Date().toISOString(),
           ultimaDescargaPrimario: new Date().toISOString(),
-          /* Para detectar si el dataset guardado quedó viejo (p. ej.
-             archivo ligero semana 32) aunque el archivo ya bajó. */
+          
           maxSemanaPrimario: ds.maxSemana
         };
       }
@@ -6742,16 +6577,7 @@ function importarPrimarioOv(file, salida) {
       return 1;
     });
 }
-/* Resumen SINAVE general diario (v3.1, Ruben 22/12/2026): tras
-   sincronizar/importar SINAVE se notifica UNA vez al día el cambio
-   ESTATAL de la descarga contra la anterior: casos nuevos
-   notificados (folios que no venían) y confirmados nuevos
-   (diagnóstico final confirmado que antes no lo estaba), con
-   desglose por padecimiento/jurisdicción, aunque sea cero. No se
-   filtra a las jurisdicciones del usuario y no lleva datos
-   personales. Los cambios se acumulan en ajustes al importar cada
-   archivo, así una sincronización incompleta no pierde el conteo
-   y el reintento no lo duplica. */
+
 function todosRegsTipo(tipo) {
   var out = [];
   Object.keys((estado.datos[tipo] || {}).anios || {}).forEach(function (a) {
@@ -6764,8 +6590,7 @@ function cambiosPendientesSinave() {
   return { nuevos: p.nuevos || [], confirmados: p.confirmados || [] };
 }
 function registrarCambiosSinave(previos, registros) {
-  /* Primera descarga de un padecimiento: línea base, no son miles
-     de casos "nuevos". */
+  
   if (!previos.length) return { nuevos: [], confirmados: [] };
   var cambios = C.cambiosSinave(previos, registros);
   var pend = cambiosPendientesSinave();
@@ -6801,8 +6626,7 @@ function notificarResumenSinaveDiario(forzar) {
     return Promise.resolve(false);
   var pend = cambiosPendientesSinave();
   var ultimo = estado.ajustes.sinaveUltimoResumen;
-  /* Botón «Ver notificación de hoy» tras ya notificar: repite el
-     resumen guardado de hoy, no un cero engañoso. */
+  
   var usarUltimo = forzar && !pend.nuevos.length &&
     !pend.confirmados.length && ultimo && ultimo.fecha === hoy;
   var nuevos = usarUltimo ? (ultimo.nuevos || []) : pend.nuevos;
@@ -6842,9 +6666,7 @@ function importarItems(items, salida, opciones) {
   items.forEach(function (file) {
     cadena = cadena.then(function () {
       salida.innerHTML += '<p>Procesando <b>' + esc(file.name) + '</b>…</p>';
-      /* PRIMARIO_OV: flujo por bloques, nunca completo en memoria.
-         Se reconoce por nombre o, en archivos grandes, por su hoja
-         «PRIMARIO OV» (procesarPrimarioOv valida y avisa si no es). */
+      
       if ((C.esPrimarioOvNombre(file.name) ||
            (file.size && file.size > 25 * 1024 * 1024) ||
            (file.tamano && file.tamano > 25 * 1024 * 1024)) &&
@@ -6868,25 +6690,18 @@ function importarItems(items, salida, opciones) {
           return null;
         }
         var hash = hashBuffer(ab);
-        /* Esquema v4 (v2.4): el «sin cambios» solo vale si ESE archivo ya
-           se procesó con el esquema actual y los datos guardados traen
-           los campos nuevos (RFC del operador y parte de plataforma de
-           la base Dengue). Antes el esquema era global: importar un solo
-           archivo a mano lo marcaba completo y la sincronización saltaba
-           los demás, dejando plataforma en 0 y rendimientos sin RFC
-           aunque las bases sí traen la información completa. */
+        
         var entradaDrive = file.idDrive
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (!opciones.forzar && file.idDrive && entradaDrive &&
             entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 7 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 8 && !datosNecesitanReproceso()) {
           if (C.esArchivoSinave(file.name)) sinaveSinCambios = true;
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
         }
         if (C.esArchivoSinave(file.name)) {
-          /* Descarga SINAVE directa: .rar (RAR5, extractor embebido) o
-             .txt pipe-delimitado. Solo columnas operativas. */
+          
           var textos = /\.rar$/i.test(file.name)
             ? window.TVUnrar.extraerRar(ab).then(function (archivos) {
                 return archivos.filter(function (a) { return /\.txt$/i.test(a.nombre); })
@@ -6948,10 +6763,7 @@ function importarItems(items, salida, opciones) {
                   if (+sem > maxSem) maxSem = +sem;
                 });
               });
-              /* El archivo georreferenciado es respaldo y fuente de
-                 coordenadas: PRIMARIO_OV es la fuente de lecturas y
-                 nunca se pisa con el archivo ligero (que llega solo a
-                 la semana 32); solo se aprenden coordenadas. */
+              
               if (r.fuente === 'georreferenciado') {
                 var nuevasCoord = aprenderCatalogoOv(registros);
                 var actual = estado.datos.ovitrampas.anios[anio];
@@ -6971,9 +6783,7 @@ function importarItems(items, salida, opciones) {
             }
             estado.datos[r.tipo].anios[anio] = { registros: registros, maxSemana: maxSem,
               fuente: r.fuente || null,
-              /* v2.6: gasto de nebulización folio por folio desde
-                 «NEBU PLATAFORMA», guardado por año junto a los
-                 registros (sin sumar sus ha/casas: doble conteo). */
+              
               gastoNebu: r.gastoNebu
                 ? r.gastoNebu.filter(function (g) {
                     return String(g.anio || anio) === String(anio); })
@@ -6987,7 +6797,7 @@ function importarItems(items, salida, opciones) {
         if (file.idDrive) {
           var metaImp = file.metaDrive || {};
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 7,
+            { nombre: file.name, hash: paquete.hash, esquema: 8,
               md5: metaImp.md5 || null,
               modifiedTime: metaImp.modifiedTime || null,
               size: metaImp.size || null,
@@ -7000,21 +6810,17 @@ function importarItems(items, salida, opciones) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 7;
+    if (cambios) estado.ajustes.esquemaImportacion = 8;
     importarItems.ultimoSinaveOk =
       (sinaveImportado || sinaveSinCambios) && !erroresSinave;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
-      /* Datos nuevos: la semana del mapa vuelve a la última con datos
-         (p. ej. 48), aunque el deslizador se hubiera movido a mano. */
+      
       if (cambios && typeof mapaEstado !== 'undefined')
         mapaEstado.semanaManual = false;
       actualizarResumenNativo();
       revisarAlertasInsumos(true);
       revisarPendientesRC(true);
-      /* Importación manual: el resumen general sale al terminar el
-         lote completo (los 3 padecimientos ya en el teléfono). En
-         sincronización Drive lo dispara sincronizarDrive al final,
-         no archivo por archivo. */
+      
       if (opciones.notificarResumenSinave && sinaveImportado &&
           !erroresSinave)
         return notificarResumenSinaveDiario().then(function () {
@@ -7033,8 +6839,7 @@ function importarItems(items, salida, opciones) {
     });
   });
 }
-/* ¿Los datos guardados vienen de un esquema viejo sin RFC del operador
-   o sin la parte de plataforma (Rociado a Caso) de la base Dengue? */
+
 function datosNecesitanReproceso() {
   var tiposRfc = ['nebulizacion', 'rc', 'ri', 'larvario',
     'entomologico', 'entomovirologia'];
@@ -7046,21 +6851,18 @@ function datosNecesitanReproceso() {
       if (tipo === 'dengue' &&
           regsAnio.some(function (r) { return !('enPlataforma' in r); }))
         falta = true;
-      /* v3.10: estado de residencia para no contar foráneos como
-         pendientes de NL; reprocesar Dengue/SINAVE guardados. */
+      
       if ((tipo === 'dengue' || tipo === 'sinaveDengue') &&
           regsAnio.some(function (r) { return !('edoRes' in r); }))
         falta = true;
       if (tiposRfc.indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('rfcOperador' in r); }))
         falta = true;
-      /* v2.5: folio del insecticida utilizado (no el de operativo). */
+      
       if (['nebulizacion', 'rc', 'ri', 'larvario'].indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('folioInsecticida' in r); }))
         falta = true;
-      /* v2.6/v2.7: gasto de nebulización desde «NEBU PLATAFORMA»,
-         folio individual. Si lo guardado no lo trae (o viene vacío o
-         con folios combinados), reprocesar aunque Drive no cambie. */
+      
       if (tipo === 'nebulizacion') {
         var gn = estado.datos[tipo].anios[anio].gastoNebu;
         if (!Array.isArray(gn) || !gn.length ||
@@ -7080,12 +6882,7 @@ function importarArchivos(files, salida) {
           function () { ocultarCargando(); render(); });
 }
 
-/* ---------- sincronización carpeta Drive (enlace público) ----------
-   Lista la carpeta con la vista incrustada pública y descarga los Excel
-   sin selector manual. Solo funciona si la carpeta está compartida como
-   «Cualquiera con el enlace: Lector». La descarga la hace el puente
-   nativo (sin CORS); en navegador se intenta fetch directo.
-   Sin contraseñas: nunca se piden ni se guardan. */
+
 var _driveCallbacks = {}, _driveProgress = {}, _driveSeq = 0;
 window.__tvDrive = function (id, respuesta) {
   var cb = _driveCallbacks[id];
@@ -7095,8 +6892,7 @@ window.__tvDriveProgress = function (id, bytes, total) {
   var cb = _driveProgress[id];
   if (cb) cb(bytes, total);
 };
-/* Puente nativo genérico: args sin callbackId (se agrega al final).
-   timeoutMs es de inactividad: el progreso lo reinicia. */
+
 function driveNativoArgs(metodo, args, timeoutMs, onProgreso) {
   return new Promise(function (resolve, reject) {
     if (!(window.TableroNative && window.TableroNative[metodo])) {
@@ -7121,9 +6917,7 @@ function driveNativoArgs(metodo, args, timeoutMs, onProgreso) {
       armarTimer();
       onProgreso(bytes, total);
     };
-    /* OJO: el receptor debe ser el objeto inyectado; con apply(null, …)
-       Android WebView lanza «Java bridge method can't be invoked on a
-       non-injected object» (error v1.9 en el Motorola de Ruben). */
+    
     window.TableroNative[metodo].apply(window.TableroNative, args.concat([id]));
   });
 }
@@ -7153,18 +6947,7 @@ function base64ABuffer(b64) {
   return u8.buffer;
 }
 
-/* ---------- Drive con cuenta autorizada (OAuth web, v3.6) ----------
-   En iPhone/navegador la carpeta ya no se lee por enlace público:
-   cada quien conecta SU cuenta de Google (solo lectura,
-   drive.readonly) y la app lista/descarga con la API oficial de
-   Drive, que sí permite CORS. Flujo de redirección completa con
-   token de ~1 hora (sin secreto de cliente en el código: el ID de
-   cliente web ya va precargado, editable en Importar; cada
-   compañero debe estar como usuario de prueba y con
-   acceso a las carpetas). Al abrir, si el token venció, se renueva
-   en silencio (prompt=none) una vez; si Google pide interacción,
-   queda el botón «Conectar mi cuenta». La base Dengue solo baja a
-   cuentas autorizadas en la carpeta: nada de enlaces públicos. */
+
 function hayPuenteDrive() {
   return !!(window.TableroNative && window.TableroNative.driveFetchText);
 }
@@ -7220,8 +7003,7 @@ function procesarRetornoOAuth() {
     _oauthRecienConectado = true;
     try { localStorage.removeItem('tv-oauth-fallo'); } catch (e) {}
   } else if (params.error) {
-    /* Renovación silenciosa sin sesión/consentimiento: no insistir
-       en bucle; se reintenta en silencio tras 12 h o con el botón. */
+    
     estado.ajustes.driveOAuthError =
       'Google pidió confirmar la cuenta; toca «Conectar mi cuenta ' +
       'de Google» en Importar para renovar el acceso.';
@@ -7313,8 +7095,7 @@ function descargarDriveApi(a) {
     return r.arrayBuffer();
   });
 }
-/* PRIMARIO_OV por rangos con la API: nunca baja los 87 MB completos
-   a memoria del iPhone; solo los bloques de la hoja que se procesa. */
+
 function fuenteDriveApi(a) {
   return fuentePorRangos(a.size, function (offset, len) {
     return driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
@@ -7371,20 +7152,12 @@ function listarCarpetaDrive(idCarpeta, profundidad, vistos) {
   });
 }
 var sincronizandoDrive = false;
-/* PRIMARIO_OV desde Drive: descarga en flujo a caché nativa (87 MB no
-   caben en base64), con progreso y sin re-bajar si ETag/Last-Modified
-   o el SHA-256 coinciden con la sincronización anterior. En la
-   revisión automática al abrir se revisa a lo mucho cada 12 horas
-   para no gastar datos; el botón «Sincronizar carpeta» siempre revisa. */
+
 function sincronizarPrimarioOv(a, log, resumen, automatica) {
   function linea(html) { log.innerHTML += html; }
   var previo = estado.ajustes.driveArchivos[a.id] || {};
   var dsActual = datasetAnio('ovitrampas');
-  /* Auto-curación: si lo guardado NO es PRIMARIO_OV (p. ej. quedó el
-     archivo ligero hasta la semana 32) o su semana máxima es menor
-     que la del último PRIMARIO_OV procesado, se fuerza descarga y
-     reproceso aunque el archivo no haya cambiado en Drive. Sin esto,
-     el «sin cambios» dejaba el mapa clavado en la semana 32. */
+  
   var forzar = dsActual.fuente !== 'primario' ||
     (previo.maxSemanaPrimario != null &&
      (dsActual.maxSemana || 0) < previo.maxSemanaPrimario);
@@ -7426,7 +7199,7 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     return null;
   }
   if (!hayPuenteDrive() && tokenDriveOAuthVigente() && a.size) {
-    /* iPhone/navegador con cuenta conectada: flujo por rangos. */
+    
     linea('<p class="t-detalle">Leyendo <b>' + esc(a.nombre) +
       '</b> por rangos desde tu cuenta de Google…</p>');
     return importarItems([{ name: a.nombre, idDrive: a.id,
@@ -7462,7 +7235,7 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
       return { cacheArchivo: r.archivo, tamano: r.size, meta: r };
     });
   } else if (window.fetch) {
-    /* Navegador (sin puente nativo): Blob completo, solo para pruebas. */
+    
     descarga = fetch(C.urlDescargaDrive(a.id)).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.blob();
@@ -7521,16 +7294,12 @@ function fechaArchivoSinave(nombre) {
 }
 function sincronizarDrive(salida, automatica, opciones) {
   opciones = opciones || {};
-  /* Android: puente nativo con enlace de carpeta. iPhone/navegador:
-     API oficial de Drive con la cuenta autorizada de cada quien
-     (OAuth, v3.6); sin token vigente no se intenta nada y se guía a
-     conectar la cuenta, sin errores técnicos crudos. */
+  
   if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
     if (salida && !automatica) salida.innerHTML = MENSAJE_DRIVE_IOS;
     return Promise.resolve(0);
   }
-  /* Dos carpetas: bases (Excel, incl. base Dengue intacta) y descargas
-     SINAVE (.rar/.txt) en su propia carpeta (Ruben, 21/12/2026). */
+  
   if (sincronizandoDrive) {
     if (!automatica && salida)
       salida.innerHTML = '<div class="aviso"><b>Ya hay una sincronización en curso</b> ' +
@@ -7553,10 +7322,7 @@ function sincronizarDrive(salida, automatica, opciones) {
       return 0;
     }).then(function (c) {
       totalCambios += c || 0;
-      /* Resumen general SINAVE diario: solo tras sincronizar bien la
-         carpeta SINAVE completa de hoy; una vez al día aunque sea
-         cero. Al abrir antes de que llegue la descarga no se consume
-         el aviso del día. */
+      
       var pendSinave = cambiosPendientesSinave();
       var ahora = new Date();
       var minutos = ahora.getHours() * 60 + ahora.getMinutes();
@@ -7610,9 +7376,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       return resumen;
     }
     if (soloSinave && opciones.forzarSinave) {
-      /* Botón «Ver notificación de hoy»: reprocesar solo las dos
-         descargas más recientes, en orden, para reconstruir el
-         cambio de hoy aunque ya se hubiera sincronizado. */
+      
       var fechas = {};
       excels.forEach(function (a) {
         var f = fechaArchivoSinave(a.nombre);
@@ -7669,7 +7433,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         var previoApi = estado.ajustes.driveArchivos[a.id] || {};
         if (!hayPuenteDrive() && !(soloSinave && opciones.forzarSinave) &&
             a.md5 && previoApi.md5 === a.md5 &&
-            (previoApi.esquema || 1) >= 7 &&
+            (previoApi.esquema || 1) >= 8 &&
             !datosNecesitanReproceso()) {
           resumen.sinCambios++;
           linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
@@ -7781,7 +7545,7 @@ function revisarAlertasInsumos(forzar) {
     notificar('Insumos que caducan en 90 días: ' + proximos.length, detalle(proximos), 21);
 }
 
-/* ---------- componentes ---------- */
+
 function tarjeta(titulo, valor, detalle) {
   return '<div class="tarjeta"><div class="t-titulo">' + esc(titulo) + '</div>' +
     '<div class="t-valor">' + esc(valor) + '</div>' +
@@ -7797,15 +7561,14 @@ function tabla(encabezados, filas) {
         celdas.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>';
     }).join('') + '</tbody></table></div>';
 }
-/* ---------- gráficas navegables (arrastrar y pellizcar) ---------- */
+
 var vistasGrafica = {};
 function vistaGrafica(id) {
   if (!vistasGrafica[id]) vistasGrafica[id] = { zoom: 1, inicio: 0 };
   return vistasGrafica[id];
 }
 function envolverGrafica(id, clase, titulo) {
-  /* Toda gráfica, también las individuales de cada componente, se
-     puede descargar en imagen HQ (Ruben, 16/12/2026). */
+  
   return '<div class="grafica-wrap"><canvas class="' + clase + '" id="' + id + '"></canvas>' +
     '<button class="btn-reset" data-reset-grafica="' + id + '">Restablecer vista</button></div>' +
     '<p class="grafica-pista">Arrastra para moverte entre semanas · pellizca para acercar · ' +
@@ -7814,9 +7577,7 @@ function envolverGrafica(id, clase, titulo) {
 }
 function gestosGrafica(canvas, total, onTap) {
   if (!canvas) return;
-  /* El onTap se actualiza siempre: barras() registra los gestos sin
-     detalle y barrasTocable() agrega el toque después; antes el
-     guardián _gestos impedía registrarlo y picar no mostraba nada. */
+  
   if (onTap) canvas._onTapGrafica = onTap;
   if (canvas._gestos) return;
   canvas._gestos = true;
@@ -7848,9 +7609,7 @@ function gestosGrafica(canvas, total, onTap) {
     vista.inicio = centroDato - fraccion * (total / vista.zoom);
     limitar(); redibujar();
   }
-  /* Pointer Events con bloqueo de dirección: arrastrar en horizontal mueve
-     la gráfica; en vertical deja pasar el scroll de la página (touch-action
-     pan-y en CSS). Pellizco con dos punteros acerca. */
+  
   var punteros = {}, gesto = null, ultimoDist = 0;
   canvas.addEventListener('pointerdown', function (e) {
     punteros[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -7943,7 +7702,7 @@ function barras(canvas, etiquetas, valores, color) {
     if (x + bw < izq || x > izq + ancho) return;
     var bh = alto * v / max * factor;
     ctx.fillRect(x + 1, arriba + alto - bh, Math.max(bw - 2, 1), bh);
-    /* etiqueta de datos con el número sobre cada barra */
+    
     if (bw >= 17 && v > 0) {
       ctx.fillStyle = '#37474f'; ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
@@ -7962,9 +7721,7 @@ function barras(canvas, etiquetas, valores, color) {
   ctx.restore();
 }
 function tarjetaAnalisis(puntos) {
-  /* v2.8 (Ruben, 21/12/2026): datos crudos de rápido acceso en cada
-     componente y el análisis concentrado en la pestaña Consulta IA.
-     Esta tarjeta ya no se pinta en los componentes. */
+  
   return '';
 }
 function tarjetaAnalisisConsulta(puntos) {
@@ -7998,15 +7755,12 @@ function nombreJur(id) {
 
 function minsRendimiento() {
   var mins = Object.assign({}, C.RENDIMIENTOS_DEFECTO, estado.ajustes.rendimientos || {});
-  /* v2.2: Ruben evalúa nebulización con 65 ha por nebulizador; los
-     valores por defecto anteriores (60 / polígono 62.5) se actualizan. */
+  
   if (mins.nebulizacionHa === 60) mins.nebulizacionHa = 65;
   if (mins.poligonoHa === 62.5) mins.poligonoHa = 65;
   return mins;
 }
-/* Geometría real de manzanas (shapefile MANZANAS24CLAVE, polígonos
-   simplificados a 4 m). Se decodifica una sola vez, cuando el mapa
-   Hotspots o el plan de nebulización lo piden. */
+
 var _geometriaCache = null, _indiceManzanasCache = null;
 function geometriaManzanas() {
   if (!_geometriaCache)
@@ -8117,7 +7871,7 @@ function bloqueRendimientos(conPersonas) {
       filaRendimiento('Estudio entomológico (casas/aplicativo)', r.entomologia, 'casas')
     ]);
   if (conPersonas) {
-    /* El RFC solo se muestra aquí, en rendimientos por persona. */
+    
     var hayPersonas = r.nebulizacion.nPersonas || r.rociado.nPersonas ||
       r.larvario.nPersonas;
     if (hayPersonas) {
@@ -8181,8 +7935,7 @@ function barrasTocable(id, etiquetas, valores, color, detalleFn) {
     if (el) el.innerHTML = detalleFn(etiquetas[idx], valores[idx], idx);
   });
 }
-/* Curva epidémica con puntos y línea (Ruben, 21/12/2026): nada de
-   barras en Hotspots. */
+
 function lineaPuntosTocable(id, etiquetas, valores, color, detalleFn) {
   var canvas = $('#' + id); if (!canvas) return;
   function dibujar() {
@@ -8258,7 +8011,7 @@ function detalleGrafica(id) {
   return '<p class="t-detalle" id="detalle-' + id + '">Toca una semana para ver su detalle.</p>';
 }
 
-/* ---------- v2.3: gráficas con etiquetas, pastel y descarga HQ ---------- */
+
 var COLORES_GRAFICA = ['#0e7c86', '#c62828', '#558b2f', '#6a1b9a', '#ef6c00',
   '#1565c0', '#ad1457', '#00838f'];
 function barrasAgrupadas(canvas, etiquetas, series) {
@@ -8292,7 +8045,7 @@ function barrasAgrupadas(canvas, etiquetas, series) {
   ctx.fillStyle = '#5a6b72'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
   ctx.fillText(fmt(max, max < 10 ? 1 : 0), izq - 3, arriba + 8);
   ctx.fillText('0', izq - 3, arriba + alto);
-  /* leyenda de series */
+  
   ctx.textAlign = 'left'; ctx.font = '11px sans-serif';
   var lx = izq;
   series.forEach(function (s) {
@@ -8314,7 +8067,7 @@ function barrasAgrupadas(canvas, etiquetas, series) {
       ctx.fillStyle = s.color;
       ctx.fillRect(x + 2 + si * bwSer, arriba + alto - bh,
         Math.max(bwSer - 1, 1), bh);
-      /* etiqueta de datos sobre la barra */
+      
       if (bwSer >= 16 && v > 0) {
         ctx.fillStyle = '#37474f'; ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
@@ -8366,12 +8119,12 @@ function pastel(canvas, partes) {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     ang += frac * Math.PI * 2;
   });
-  /* centro blanco: dona */
+  
   ctx.beginPath(); ctx.arc(cx, cy, radio * 0.52, 0, 7);
   ctx.fillStyle = '#fff'; ctx.fill();
   ctx.fillStyle = '#17323a'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(fmt(total), cx, cy + 5);
-  /* leyenda con etiquetas de datos */
+  
   var lx = cx + radio + 18, ly = Math.max(18, cy - partes.length * 11);
   ctx.textAlign = 'left'; ctx.font = '12.5px sans-serif';
   partes.forEach(function (p, i) {
@@ -8383,7 +8136,7 @@ function pastel(canvas, partes) {
       fmt(p.valor / total * 100, 1) + ' %)', lx + 16, y);
   });
 }
-/* Animación de entrada de gráficas (una vez por canvas y datos). */
+
 function factorAnimacion(canvas) {
   if (canvas._animHecha) return 1;
   if (!canvas._animInicio) {
@@ -8403,10 +8156,7 @@ function factorAnimacion(canvas) {
   var t = Math.min(1, (performance.now() - canvas._animInicio) / 550);
   return 1 - Math.pow(1 - t, 3);
 }
-/* Descarga de gráfica/mapa como PNG de alta calidad (1800 px de ancho,
-   con título, jurisdicciones, año y fecha). En Android se guarda en
-   la galería (Pictures/VectoresEstatal) por el puente nativo; en
-   navegador/PWA se descarga el archivo. */
+
 function descargarImagenHQ(canvasId, titulo) {
   var origen = document.getElementById(canvasId);
   if (!origen) return;
@@ -8452,7 +8202,7 @@ function tarjetaGrafica(titulo, id, clase, detalle) {
     (detalle ? detalleGrafica(id) : '') + '</div>';
 }
 
-/* ---------- v2.3: rendimiento por componente en su pestaña ---------- */
+
 var rendSemanasSel = {};
 function configRendimiento(clave) {
   var mins = minsRendimiento();
@@ -8484,8 +8234,7 @@ function configRendimiento(clave) {
   return cfgs[clave];
 }
 function bloqueRendimientoComponente(clave) {
-  /* Contenedor propio: al seleccionar semanas se actualiza solo este
-     bloque, sin render completo ni salto de scroll (Ruben, 16/12/2026). */
+  
   return '<div class="rend-bloque" id="rend-' + clave + '">' +
     bloqueRendimientoComponenteHtml(clave) + '</div>';
 }
@@ -8548,7 +8297,7 @@ function bloqueRendimientoComponenteHtml(clave) {
 function bloqueRendimientoOvitrampas() {
   var lec = C.lecturaOvitrampas(regs('ovitrampas'), jursActivas(), POLIGONOS);
   var mins = minsRendimiento();
-  var minimoSemana = mins.ovitrampasDia * 5; /* guía: 200/semana */
+  var minimoSemana = mins.ovitrampasDia * 5; 
   var html = '<h3>Rendimiento de ovitrampas</h3>' +
     '<p class="t-detalle">PRIMARIO_OV no identifica al lector por RFC en los ' +
     'agregados de la app, así que el rendimiento se evalúa del componente: ' +
@@ -8559,8 +8308,7 @@ function bloqueRendimientoOvitrampas() {
   if (!lec.filas.length)
     return html + '<p class="aviso">Falta importar PRIMARIO_OV para ver el ' +
       'rendimiento de lectura de ovitrampas.</p>';
-  /* Todas las semanas con datos (antes solo las últimas 8: se veía
-     únicamente de la semana 42 a la 49). */
+  
   html += '<p class="t-detalle">Todas las semanas con lectura: de la ' +
     fmt(lec.filas[0].sem) + ' a la ' + fmt(lec.filas[lec.filas.length - 1].sem) + '.</p>';
   html += tabla(['Semana', 'Lecturas', '% lectura', 'Positividad', 'PHMR', 'Mínimo guía'],
@@ -8595,8 +8343,7 @@ function bloqueHotspots() {
   });
   var hs = C.hotspots(dengueGeo, regs('ovitrampas'), semOvi, jurs, POLIGONOS, pend);
   if (!hs.manzanas.length && !hs.colonias.length) return '';
-  /* Plan por nebulizador: manzanas reales del shapefile alrededor de
-     cada hotspot, hasta completar el área por nebulizador (65 ha). */
+  
   var areaObj = minsRendimiento().poligonoHa;
   var claveCache = [semOvi, jurs ? jurs.join(',') : 'todo', areaObj,
     estado.versionDatos, hs.manzanas.length,
@@ -8655,9 +8402,9 @@ function bloqueHotspots() {
   return html;
 }
 
-/* ---------- secciones ---------- */
 
-/* Casos notificados en el día con folios (Ruben, 21/12/2026). */
+
+
 function estadoRociadoCaso(c, pend) {
   var esPend = pend.pendientes.some(function (x) { return x.folio === c.folio; });
   if (esPend) return '<b class="rojo">Pendiente: sin reporte</b>';
@@ -8688,8 +8435,7 @@ function bloqueCasosHoy() {
       fmt(lista.length) + ' folios.</p>' : '');
 }
 
-/* ---------- v3.8: Inicio de un vistazo + buscar folio + compartir
-   resumen + aviso de bases viejas + modo campo (Ruben, 22/12/2026) --- */
+
 function resumenSinaveVistazo() {
   var pend = cambiosPendientesSinave();
   var ultimo = estado.ajustes.sinaveUltimoResumen;
@@ -8769,7 +8515,7 @@ function compartirResumenDia() {
   }
   if (navigator.share) {
     navigator.share({ title: 'Vectores Estatal', text: texto })
-      .catch(function () { /* cancelado por el usuario */ });
+      .catch(function () {  });
     return;
   }
   var url = 'https://wa.me/?text=' + encodeURIComponent(texto);
@@ -8812,9 +8558,7 @@ function aplicarModoCampo() {
   document.body.classList.toggle('campo', !!estado.ajustes.modoCampo);
 }
 
-/* Comparativa con ayer / semana pasada (v3.8): casos notificados
-   del último día con datos contra el día anterior, y PHMR de la
-   última semana contra la anterior. */
+
 function bloqueComparativa() {
   var casos = C.filtrar(casosSinaveTodos(), jursActivas());
   var porFecha = {};
@@ -8851,8 +8595,7 @@ function bloqueComparativa() {
     tarjeta('Casos notificados · vs ayer', '', casosHtml) +
     tarjeta('PHMR · vs semana pasada', '', phmrHtml) + '</div>';
 }
-/* Ruta del día (v3.8): pendientes sin rociado ordenados por
-   cercanía, solo si Ruben activa planearla. */
+
 function bloqueRutaDia() {
   var pend = pendActual(estado.ajustes.jurs);
   var coord = {};
@@ -9039,8 +8782,7 @@ function secCasos() {
   var porJur = C.agrupar(dengue, function (c) { return c.jur; })
     .sort(function (a, b) { return a.clave - b.clave; });
   mapaEstado.soloCalor = false;
-  /* v3.0: Hotspots solo comparativa riesgo epidemiológico vs
-     entomológico y recomendaciones a trabajar primero. */
+  
   var html = '<h2>Hotspots</h2>' +
     '<p class="t-detalle">Comparativa de riesgo epidemiológico (casos) ' +
     'y entomológico (PHMR de ovitrampas): trabaja primero las áreas ' +
@@ -9116,8 +8858,7 @@ function avisoOvitrampas() {
 var mapaEstado = { calor: true, casos: true, rociado: false, baseCalles: false, poligono: true, manzanas: true, sectores: false,
   poligonoRecomendado: null, planesNebulizacion: [], municipio: '',
   semanaOvi: null, semanaManual: false, escala: null, cx: null, cy: null };
-/* Filtro por municipio según la jurisdicción (Ruben, 16/12/2026): los
-   municipios salen de la delimitación operativa (polígono -> jur.). */
+
 function municipiosDelMapa() {
   var jurs = jursActivas(), set = {};
   POLIGONOS.forEach(function (p) {
@@ -9152,9 +8893,7 @@ function enMunicipioMapa(nombre, lon, lat) {
 }
 function controlesMapa() {
   var maxSem = datasetAnio('ovitrampas').maxSemana || 52;
-  /* La semana del calor sigue siempre la última con datos (p. ej. 48)
-     salvo que el usuario la mueva a mano con el deslizador; antes se
-     quedaba en la semana vieja (32) tras sincronizar datos nuevos. */
+  
   if (mapaEstado.semanaOvi == null || mapaEstado.semanaOvi > maxSem ||
       (!mapaEstado.semanaManual && mapaEstado.semanaOvi < maxSem))
     mapaEstado.semanaOvi = maxSem;
@@ -9190,10 +8929,7 @@ function controlesMapa() {
     '<span><i style="background:transparent;border:3px solid #6a1b9a;border-radius:2px"></i>perímetro de cada zona (tocable)</span>' +
     '<span><i style="background:transparent;border:1px solid #607d8b"></i>manzana (shapefile)</span></div></div>';
 }
-/* Mapa base de calles opcional: tiles de OpenStreetMap (uso público
-   con atribución). Los tiles de Google Maps no se pueden incrustar
-   sin llave API; para Google está el enlace «Abrir esta zona». Solo
-   se descarga cuando el usuario activa la capa. */
+
 var _tilesCache = {};
 function dibujarTilesBase(ctx, X, Y, escala, w, h) {
   var z = Math.max(5, Math.min(18, Math.round(Math.log2(escala * 360 / 256))));
@@ -9203,7 +8939,7 @@ function dibujarTilesBase(ctx, X, Y, escala, w, h) {
     var r = lat * Math.PI / 180;
     return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
   }
-  /* Extremos visibles desde la proyección actual del canvas. */
+  
   var proj = $('#mapa') && $('#mapa')._proj;
   if (!proj) return;
   var lon0 = proj.cx - (w / 2) / escala, lon1 = proj.cx + (w / 2) / escala;
@@ -9248,7 +8984,7 @@ function dibujarMapa() {
   canvas.width = w * dpr; canvas.height = h * dpr;
   var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
   ctx.fillStyle = '#eef3f1'; ctx.fillRect(0, 0, w, h);
-  /* encuadre: jurisdicciones activas o estado (límites en caché) */
+  
   var claveLimites = (jurs ? jurs.join(',') : 'todo') + '|' + mapaEstado.municipio;
   if (!dibujarMapa._limites) dibujarMapa._limites = {};
   var lim = dibujarMapa._limites[claveLimites];
@@ -9281,11 +9017,10 @@ function dibujarMapa() {
   }
   if (mapaEstado.baseCalles) dibujarTilesBase(ctx, X, Y, escala, w, h);
   var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2', '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
-  /* Simplificación según zoom: de lejos no se dibuja cada vértice. */
+  
   var pasoPoligono = escala < 120 ? 4 : escala < 300 ? 2 : 1;
   POLIGONOS.forEach(function (p) {
-    /* v3.0: el filtro de municipio aplica también al sombreado:
-       solo el municipio elegido queda en color. */
+    
     var activa = (!jurs || jurs.indexOf(p.j) >= 0) &&
       (!mapaEstado.municipio || p.n === mapaEstado.municipio);
     ctx.beginPath();
@@ -9301,8 +9036,7 @@ function dibujarMapa() {
     ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.6; ctx.stroke();
   });
   var info = [];
-  /* Manzanas reales de la capa shapefile (MANZANAS24CLAVE): contornos
-     al acercar; de lejos no se dibujan para no saturar. */
+  
   var vistaLon0 = cx - (w / 2) / escala, vistaLon1 = cx + (w / 2) / escala;
   var vistaLat0 = cy - (h / 2) / escala, vistaLat1 = cy + (h / 2) / escala;
   var verManzanas = mapaEstado.manzanas && escala > 6000;
@@ -9332,7 +9066,7 @@ function dibujarMapa() {
       ctx.fillStyle = 'rgba(21,101,192,0.05)'; ctx.fill();
       ctx.stroke();
       dibujadasSec++;
-      /* etiqueta con el número de sección al acercar */
+      
       if (escala > 2500) {
         var ex = X(sec.centro[0]), ey = Y(sec.centro[1]);
         if (ex > 0 && ex < w && ey > 0 && ey < h) {
@@ -9354,11 +9088,9 @@ function dibujarMapa() {
     var manzanas = C.phmrPorManzana(regs('ovitrampas'), mapaEstado.semanaOvi, jurs, POLIGONOS)
       .filter(function (m) { return enMunicipioMapa(m.municipio, m.lon, m.lat); });
     var maximo = manzanas.length ? manzanas[0].phmr : 0;
-    /* De lejos, las manzanas se agregan en cuadrícula de pantalla
-       (celda ~14 px) para no dibujar miles de círculos. */
+    
     var puntosCalor = manzanas;
-    /* Al acercar mucho se dibujan las 4 trampas de la manzana (puntos
-       del catálogo) en vez del centroide. */
+    
     var verTrampas = escala > 15000;
     if (manzanas.length > 900 && !verTrampas) {
       var celdas = {};
@@ -9382,7 +9114,7 @@ function dibujarMapa() {
       ctx.globalAlpha = 0.42;
       var polManzana = geoCalor && m.manzana ? geoCalor[m.manzana] : null;
       if (polManzana && !verTrampas) {
-        /* Calor alineado al polígono real de la manzana. */
+        
         trazarManzana(ctx, X, Y, polManzana);
         ctx.fill();
         ctx.globalAlpha = 0.8;
@@ -9424,7 +9156,7 @@ function dibujarMapa() {
         return c.lon != null &&
           enMunicipioMapa(municipioPorFolio[c.folio], c.lon, c.lat);
       });
-    /* Límite de pines: graves y alarma siempre; el resto se muestrea. */
+    
     var MAX_PINES = 2500;
     if (casosMapa.length > MAX_PINES) {
       var prioritarios = [], resto = [];
@@ -9447,7 +9179,7 @@ function dibujarMapa() {
       ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.7; ctx.stroke();
     });
   }
-  /* Pendientes de RC vencidos de 72 h: halo rojo transparente. */
+  
   var pendMapa = pendActual(jurs);
   if (pendMapa.vencidos.length && !mapaEstado.soloCalor) {
     var coordVenc = {};
@@ -9497,7 +9229,7 @@ function dibujarMapa() {
         ctx.strokeStyle = 'rgba(106,27,154,0.75)'; ctx.lineWidth = 0.9;
         ctx.stroke();
       });
-      /* v3.8: perímetro de la zona para delimitar jornadas seguidas. */
+      
       var perimetro = C.perimetroPlan(pl);
       pl._perimetro = perimetro;
       if (perimetro.length > 2) {
@@ -9597,7 +9329,7 @@ function detalleManzanaNebulizar(lon, lat) {
   }
   return null;
 }
-/* v3.8: información al tocar el perímetro de una zona recomendada. */
+
 function detalleZonaRecomendada(lon, lat) {
   var planes = mapaEstado.planesNebulizacion || [];
   for (var i = 0; i < planes.length; i++) {
@@ -9620,8 +9352,7 @@ function detalleZonaRecomendada(lon, lat) {
   }
   return null;
 }
-/* v3.8: descargar lo visible del mapa en KML (Google Earth/QGIS),
-   respetando capas activas, municipio y jurisdicciones. */
+
 function descargarKMLMapa() {
   var jurs = jursActivas();
   var capas = [];
@@ -9800,9 +9531,7 @@ function enlazarMapa(canvas) {
   canvas.addEventListener('touchend', function () { ultimoDist = 0; ultimoCentro = null; });
 }
 
-/* Consumo por insecticida desplegable: al tocar el insecticida se
-   despliegan los folios gastados/utilizados con su gasto (Ruben,
-   16/12/2026). registros ya filtrados por jurisdicción. */
+
 function bloqueConsumoDesplegable(titulo, registros, campoGasto, unidad, folioFn, extraFn) {
   var porIns = {};
   (registros || []).forEach(function (r) {
@@ -9845,11 +9574,7 @@ function bloqueConsumoDesplegable(titulo, registros, campoGasto, unidad, folioFn
     }).join('');
 }
 
-/* ---------- v3.0: filtro por insecticida + mapas de acciones ----------
-   Ruben (21/12/2026): en Nebulización y todo componente con consumo
-   de insecticida, filtro por insecticida y de ahí se desglosa; mapa
-   de acciones realizadas en Rociados, Nebulización y Control
-   Larvario, en cada pestaña y con los filtros solicitados. */
+
 var filtroInsecticida = {};
 var filtroAcciones = {};
 function nombresInsecticida(registros) {
@@ -9895,15 +9620,9 @@ function centroMunicipio(nombre) {
   });
   return hay ? { lon: (minLon + maxLon) / 2, lat: (minLat + maxLat) / 2 } : null;
 }
-/* puntos: [{lon, lat, municipio, sem, etiqueta}] ya con filtro de
-   insecticida aplicado por la sección. Filtros del mapa: municipio
-   y semana. Burbujas agregadas por cercanía con conteo. */
 
-/* ---------- v3.9: zoom y capas en mapas de acciones y georref ----------
-   Ruben pidió zoom a las áreas trabajadas (Nebulización, Control
-   Larvario, Rociados) con capas de sector, manzana y fondo de
-   calles tipo Google Maps (tiles OpenStreetMap, Google no permite
-   incrustar los suyos sin llave; enlace a Google Maps aparte). */
+
+
 function estadoCapasMapa(f) {
   if (f.capaSectores == null) f.capaSectores = true;
   if (f.capaManzanas == null) f.capaManzanas = true;
@@ -9968,8 +9687,7 @@ function dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy) {
   enVista.forEach(function (m) { trazarManzana(ctx, X, Y, m); ctx.stroke(); });
   return enVista.length;
 }
-/* Zoom/pan con pellizco, arrastre y rueda sobre un canvas de mapa;
-   el estado de vista vive en el objeto f (escala/cx/cy). */
+
 function enlazarZoomMapa(canvas, f, redibujar) {
   if (!canvas || canvas._zoomEnlazado) return;
   canvas._zoomEnlazado = true;
@@ -10025,6 +9743,73 @@ function aplicarZoomMapa(clave, accion) {
   if (canvas && canvas._redibujar) canvas._redibujar();
 }
 
+
+
+var _totalesZonaCache = {};
+function totalesZona(f) {
+  var jurs = jursActivas();
+  var clave = (jurs ? jurs.join(',') : 'todo') + '|' + (f.municipio || '');
+  if (_totalesZonaCache[clave]) return _totalesZonaCache[clave];
+  var secciones = window.TV_GEOMETRIA_SECCIONES
+    ? C.decodificarGeometriaSecciones(window.TV_GEOMETRIA_SECCIONES) : [];
+  function enZona(centro, jur) {
+    if (jurs && jur && jurs.indexOf(jur) < 0) return false;
+    if (f.municipio) {
+      var m = C.municipioPorCoordenada(centro[0], centro[1], POLIGONOS);
+      if (!m || C.norm(m) !== C.norm(f.municipio)) return false;
+    }
+    return true;
+  }
+  var totSec = 0, totMz = 0;
+  secciones.forEach(function (sec) { if (enZona(sec.centro, sec.jur)) totSec++; });
+  geometriaManzanas().lista.forEach(function (m) {
+    if (enZona(m.centro, m.jur)) totMz++;
+  });
+  _totalesZonaCache[clave] = { sectores: totSec, manzanas: totMz };
+  return _totalesZonaCache[clave];
+}
+function sectoresTrabajados(visibles) {
+  var sec = {}, mz = {};
+  visibles.forEach(function (p) {
+    if (!p.geo) return;
+    if (p.geo.nivel === 'manzana') {
+      mz[p.geo.clave] = true;
+      sec[parseInt(p.geo.clave.slice(9, 13), 10)] = true;
+    } else if (p.geo.sector) sec[p.geo.sector] = true;
+  });
+  return { sectores: sec, manzanas: mz };
+}
+
+function zonasSinCubrir(visibles) {
+  var trabajados = sectoresTrabajados(visibles).sectores;
+  var riesgo = {};
+  regs('dengue').forEach(function (c) {
+    var sec = parseInt(c.sector, 10);
+    if (sec > 0) riesgo[sec] = (riesgo[sec] || 0) + 1;
+  });
+  var dsOvi = datasetAnio('ovitrampas');
+  if (dsOvi && dsOvi.maxSemana && regs('ovitrampas').length) {
+    C.phmrPorManzana(regs('ovitrampas'), dsOvi.maxSemana,
+      jursActivas(), POLIGONOS).forEach(function (m) {
+        if (m.phmr >= 100 && m.manzana && m.manzana.length >= 13) {
+          var sec = parseInt(m.manzana.slice(9, 13), 10);
+          if (sec > 0) riesgo[sec] = (riesgo[sec] || 0) + 1;
+        }
+      });
+  }
+  var idx = indiceSectoresApp(), jurs = jursActivas(), salida = [];
+  Object.keys(riesgo).forEach(function (secTxt) {
+    var sec = +secTxt;
+    if (trabajados[sec]) return;
+    var candidatos = idx[sec] || [];
+    candidatos.forEach(function (pol) {
+      if (jurs && pol.jur && jurs.indexOf(pol.jur) < 0) return;
+      salida.push({ sector: sec, poligono: pol, riesgo: riesgo[sec] });
+    });
+  });
+  return salida;
+}
+
 function bloqueMapaAcciones(clave, titulo, puntos, color) {
   var f = filtroAcciones[clave] || (filtroAcciones[clave] = {});
   var municipios = {}, semanas = {};
@@ -10036,11 +9821,36 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
   var listaSem = Object.keys(semanas).map(Number).sort(function (a, b) { return a - b; });
   if (f.municipio && listaMun.indexOf(f.municipio) < 0) f.municipio = '';
   if (f.semana && listaSem.indexOf(+f.semana) < 0) f.semana = '';
+  
+  if (f.acumulado == null) f.acumulado = true;
   var visibles = puntos.filter(function (p) {
-    return p.lon != null && p.lat != null &&
+    return (p.lon != null && p.lat != null || p.geo) &&
       (!f.municipio || p.municipio === f.municipio) &&
-      (!f.semana || +p.sem === +f.semana);
+      (!f.semana || (f.acumulado ? +p.sem <= +f.semana
+        : +p.sem === +f.semana));
   });
+  
+  var vinculadas = { manzana: 0, sector: 0, circulo: 0 };
+  visibles.forEach(function (p) {
+    if (p.geo && p.geo.nivel === 'manzana') vinculadas.manzana++;
+    else if (p.geo) vinculadas.sector++;
+    else vinculadas.circulo++;
+  });
+  var pctVinc = visibles.length
+    ? Math.round((vinculadas.manzana + vinculadas.sector) /
+        visibles.length * 100) : 0;
+  if (f.sinCubrir == null) f.sinCubrir = true;
+  var trab = sectoresTrabajados(visibles);
+  var tot = totalesZona(f);
+  var nSecTrab = Object.keys(trab.sectores).length;
+  var nMzTrab = Object.keys(trab.manzanas).length;
+  var cobertura = 'Cobertura de la zona: sectores ' + fmt(nSecTrab) +
+    '/' + fmt(tot.sectores) + ' (' +
+    (tot.sectores ? fmt(nSecTrab / tot.sectores * 100, 1) : '0') +
+    ' %) · manzanas ' + fmt(nMzTrab) + '/' + fmt(tot.manzanas) +
+    ' (' + (tot.manzanas ? fmt(nMzTrab / tot.manzanas * 100, 1) : '0') +
+    ' %).';
+  f._sinCubrir = f.sinCubrir ? zonasSinCubrir(visibles) : [];
   var html = '<h3>Mapa de acciones: ' + esc(titulo) + '</h3>' +
     '<div class="controles">' +
     '<label>Municipio <select data-filtro-accion="' + clave + ':municipio">' +
@@ -10053,15 +9863,45 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
       return '<option value="' + sem + '"' +
         (+f.semana === sem ? ' selected' : '') + '>Semana ' + sem + '</option>';
     }).join('') + '</select></label>' +
+    '<label><input type="checkbox" data-acumulado-accion="' + clave + '"' +
+    (f.acumulado ? ' checked' : '') +
+    '> Acumulado hasta esa semana</label>' +
+    '<label><input type="checkbox" data-sincubrir-accion="' + clave + '"' +
+    (f.sinCubrir ? ' checked' : '') +
+    '> Resaltar zonas sin cubrir</label>' +
+    '<button class="btn-mini" data-animar-accion="' + clave +
+    '">▶ Reproducir avance</button>' +
+    '<span style="display:inline-flex;gap:6px">' +
+    '<button class="btn-mini" data-semana-accion="' + clave +
+    ':-1">◀ Semana</button>' +
+    '<button class="btn-mini" data-semana-accion="' + clave +
+    ':1">Semana ▶</button></span>' +
     '<span class="t-detalle">' + fmt(visibles.length) +
     ' acciones en el mapa' +
+    (f.semana ? (f.acumulado ? ' (acumulado hasta semana ' + f.semana + ')'
+      : ' (semana ' + f.semana + ')') : '') +
     (filtroInsecticida[clave] ? ' · insecticida: <b>' +
       esc(filtroInsecticida[clave]) + '</b>' : '') +
-    '. Burbuja más grande = más acciones en la zona.</span>' +
+    '. Sombreado = polígono real vinculado por clave geográfica (' +
+    pctVinc + ' %: ' + fmt(vinculadas.manzana) + ' a manzana, ' +
+    fmt(vinculadas.sector) + ' a sector); círculo = respaldo sin ' +
+    'clave vinculable (' + fmt(vinculadas.circulo) + '). ' +
+    cobertura +
+    (f.sinCubrir ? ' En rojo punteado: ' + fmt(f._sinCubrir.length) +
+      ' sectores con casos o PHMR alto sin acción registrada.' : '') +
+    '</span>' +
     controlesCapasZoom(clave, f) + '</div>' +
     '<canvas id="mapa-acciones-' + clave + '" class="mapa-acciones"></canvas>' +
     '<p>' + botonDescargaGrafica('mapa-acciones-' + clave,
-      'Mapa de acciones: ' + titulo) + '</p>';
+      'Mapa de acciones: ' + titulo) +
+    ' <button class="btn-mini" data-kml-acciones="' + clave +
+    '">⬇ Descargar KML (Earth/QGIS)</button></p>';
+  setTimeout(function () {
+    var bk = document.querySelector('[data-kml-acciones="' + clave + '"]');
+    if (bk) bk.onclick = function () {
+      descargarKMLAcciones(clave, titulo, visibles, color);
+    };
+  }, 40);
   setTimeout(function () {
     dibujarMapaAcciones(clave, visibles, color);
   }, 30);
@@ -10123,9 +9963,51 @@ function dibujarMapaAcciones(clave, puntos, color) {
   });
   if (f.capaSectores) dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs);
   if (f.capaManzanas) dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
-  /* agregación en cuadrícula de pantalla */
-  var celdas = {};
+  
+  var porPoligono = {}, maxPol = 0;
+  var sinVinculo = [];
   puntos.forEach(function (p) {
+    if (p.geo && p.geo.poligono) {
+      var k = p.geo.nivel + ':' + p.geo.clave;
+      if (!porPoligono[k]) porPoligono[k] = { geo: p.geo, n: 0 };
+      porPoligono[k].n++;
+      if (porPoligono[k].n > maxPol) maxPol = porPoligono[k].n;
+    } else if (p.lon != null) sinVinculo.push(p);
+  });
+  var vistaLon0 = cx - (w / 2) / escala, vistaLon1 = cx + (w / 2) / escala;
+  var vistaLat0 = cy - (h / 2) / escala, vistaLat1 = cy + (h / 2) / escala;
+  (f._sinCubrir || []).forEach(function (z) {
+    var pol = z.poligono;
+    if (pol.bbox && (pol.bbox[2] < vistaLon0 || pol.bbox[0] > vistaLon1 ||
+        pol.bbox[3] < vistaLat0 || pol.bbox[1] > vistaLat1)) return;
+    trazarManzana(ctx, X, Y, pol);
+    ctx.fillStyle = 'rgba(211,47,47,0.16)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(183,28,28,0.9)'; ctx.lineWidth = 1.8;
+    ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+  });
+  Object.keys(porPoligono).forEach(function (k) {
+    var item = porPoligono[k], pol = item.geo.poligono;
+    if (pol.bbox && (pol.bbox[2] < vistaLon0 || pol.bbox[0] > vistaLon1 ||
+        pol.bbox[3] < vistaLat0 || pol.bbox[1] > vistaLat1)) return;
+    trazarManzana(ctx, X, Y, pol);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.28 + 0.5 * Math.min(1,
+      Math.sqrt(item.n) / Math.sqrt(Math.max(1, maxPol)));
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = color; ctx.lineWidth = item.geo.nivel === 'sector' ? 1.6 : 1;
+    ctx.stroke();
+    if (item.n > 1 && escala > 2500) {
+      var ex = X(pol.centro[0]), ey = Y(pol.centro[1]);
+      if (ex > 0 && ex < w && ey > 0 && ey < h) {
+        ctx.fillStyle = '#17323a'; ctx.font = 'bold 10px system-ui';
+        ctx.textAlign = 'center'; ctx.fillText(fmt(item.n), ex, ey + 3);
+        ctx.textAlign = 'left';
+      }
+    }
+  });
+  
+  var celdas = {};
+  sinVinculo.forEach(function (p) {
     var celdaPx = escala > 3000 ? 8 : 16;
     var gx = Math.round(X(p.lon) / celdaPx), gy = Math.round(Y(p.lat) / celdaPx);
     var k = gx + ',' + gy;
@@ -10152,52 +10034,120 @@ function dibujarMapaAcciones(clave, puntos, color) {
     ctx.textAlign = 'left';
   }
 }
-/* Puntos de acciones por componente (con lo que trae cada base). */
+
+var _indiceSectoresCache = null;
+function indiceSectoresApp() {
+  if (!_indiceSectoresCache) {
+    var secciones = window.TV_GEOMETRIA_SECCIONES
+      ? C.decodificarGeometriaSecciones(window.TV_GEOMETRIA_SECCIONES)
+      : [];
+    _indiceSectoresCache = C.indiceSectores(secciones);
+  }
+  return _indiceSectoresCache;
+}
+function conGeometria(punto, registro) {
+  punto.geo = C.resolverGeometriaAccion(registro, geometriaManzanas(),
+    indiceSectoresApp());
+  if (punto.geo && punto.lon == null) {
+    punto.lon = punto.geo.poligono.centro[0];
+    punto.lat = punto.geo.poligono.centro[1];
+  }
+  return (punto.geo || punto.lon != null) ? punto : null;
+}
 function puntosAccionesNebulizacion(registros) {
-  return (registros || []).map(function (r) {
+  var puntos = [];
+  (registros || []).forEach(function (r) {
     var c = centroMunicipio(r.municipio);
-    return c ? { lon: c.lon, lat: c.lat, municipio: r.municipio,
-      sem: r.sem, etiqueta: r.localidad || r.municipio } : null;
-  }).filter(Boolean);
+    var sectores = C.sectoresDeRegistro(r);
+    if (!sectores.length) sectores = [null];
+    sectores.forEach(function (sector) {
+      var p = conGeometria({ lon: c ? c.lon : null, lat: c ? c.lat : null,
+        municipio: r.municipio, sem: r.sem,
+        etiqueta: r.localidad || r.municipio },
+        { sector: sector, jur: r.jur });
+      if (p) puntos.push(p);
+    });
+  });
+  return puntos;
 }
 function puntosAccionesRociado(rc, ri) {
   var coord = {};
   regs('casosGeo').forEach(function (c) { coord[c.folio] = c; });
   var puntos = [];
   (rc || []).forEach(function (r) {
-    String(r.folio || '').split(/[,\\s]+/).forEach(function (folio) {
-      var c = coord[folio];
-      if (c && c.lon != null) puntos.push({ lon: c.lon, lat: c.lat,
-        municipio: r.municipio, sem: r.sem, etiqueta: r.colonia || '' });
+    var c = null;
+    String(r.folio || '').split(/[,\s]+/).forEach(function (folio) {
+      if (!c && coord[folio] && coord[folio].lon != null) c = coord[folio];
     });
+    if (!c) c = centroMunicipio(r.municipio);
+    var p = conGeometria({ lon: c ? c.lon : null, lat: c ? c.lat : null,
+      municipio: r.municipio, sem: r.sem, etiqueta: r.colonia || '' }, r);
+    if (p) puntos.push(p);
   });
   (ri || []).forEach(function (r) {
     var c = centroMunicipio(r.municipio);
-    if (c) puntos.push({ lon: c.lon, lat: c.lat, municipio: r.municipio,
-      sem: r.sem, etiqueta: r.localidad || r.municipio });
+    var p = conGeometria({ lon: c ? c.lon : null, lat: c ? c.lat : null,
+      municipio: r.municipio, sem: r.sem,
+      etiqueta: r.localidad || r.municipio }, r);
+    if (p) puntos.push(p);
   });
   return puntos;
 }
 function puntosAccionesLarvario(registros) {
-  var porClave = null;
-  return (registros || []).map(function (r) {
-    var clave = String(r.clave || '').replace(/\\D/g, '');
-    if (clave.length >= 13) {
-      if (!porClave) porClave = geometriaManzanas().porClave;
-      var m = porClave[clave] ||
-        porClave[clave.padStart ? clave.padStart(17, '0') : clave];
-      if (m) return { lon: m.centro[0], lat: m.centro[1],
-        municipio: r.municipio, sem: r.sem, etiqueta: r.colonia || '' };
-    }
+  var puntos = [];
+  (registros || []).forEach(function (r) {
     var c = centroMunicipio(r.municipio);
-    return c ? { lon: c.lon, lat: c.lat, municipio: r.municipio,
-      sem: r.sem, etiqueta: r.localidad || r.municipio } : null;
-  }).filter(Boolean);
+    var p = conGeometria({ lon: c ? c.lon : null, lat: c ? c.lat : null,
+      municipio: r.municipio, sem: r.sem, etiqueta: r.colonia || '' }, r);
+    if (p) puntos.push(p);
+  });
+  return puntos;
 }
 
-/* ---------- v3.0: pestaña SINAVE / Casos reportados ----------
-   Casos reportados del día desglosados en Dengue, Zika y ChikV con
-   información relevante, sin datos personales (Ruben, 21/12/2026). */
+function descargarKMLAcciones(clave, titulo, visibles, color) {
+  var porPoligono = {}, respaldo = [];
+  (visibles || []).forEach(function (p) {
+    if (p.geo && p.geo.poligono) {
+      var k = p.geo.nivel + ':' + p.geo.clave;
+      if (!porPoligono[k]) porPoligono[k] = { geo: p.geo, n: 0,
+        municipio: p.municipio || '' };
+      porPoligono[k].n++;
+    } else if (p.lon != null) respaldo.push(p);
+  });
+  var colorKml = 'ff' + String(color || '#0e7c86').replace('#', '')
+    .match(/../g).reverse().join('');
+  var placemarks = Object.keys(porPoligono).map(function (k) {
+    var item = porPoligono[k];
+    return { nombre: (item.geo.nivel === 'manzana' ? 'Manzana ' :
+        'Sector ') + (item.geo.sector || item.geo.clave),
+      descripcion: titulo + ' · ' + item.n + ' acciones · ' +
+        item.municipio + ' · clave ' + item.geo.clave,
+      tipo: 'poligono', puntos: item.geo.poligono.puntos,
+      color: colorKml };
+  }).concat(respaldo.map(function (p) {
+    return { nombre: titulo + ' (sin clave vinculable)',
+      descripcion: (p.municipio || '') + ' · semana ' + (p.sem || ''),
+      tipo: 'punto', puntos: [[p.lon, p.lat]], color: colorKml };
+  }));
+  var kml = C.generarKML([{ nombre: 'Acciones: ' + titulo,
+    placemarks: placemarks }],
+    'Vectores Estatal · acciones ' + titulo);
+  var nombre = 'acciones-' + clave + '.kml';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    var b64 = btoa(unescape(encodeURIComponent(kml)));
+    alert(window.TableroNative.guardarArchivo(b64, nombre,
+      'application/vnd.google-earth.kml+xml'));
+    return;
+  }
+  var blob = new Blob([kml],
+    { type: 'application/vnd.google-earth.kml+xml' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+
+
 function secSinave() {
   var jurs = jursActivas();
   var grupos = [
@@ -10210,11 +10160,7 @@ function secSinave() {
       'carpeta SINAVE en Importar y sincroniza; los casos reportados ' +
       'del día aparecerán aquí desglosados por padecimiento.');
   var pend = pendActual(jurs);
-  /* v3.2 (Ruben, 22/12/2026): cifra principal = casos nuevos de la
-     última descarga contra la anterior, estatal. Antes decía
-     «reportados hoy: 0» y luego «último día (5)», que se leía como
-     contradicción: la descarga de la mañana trae notificaciones de
-     ayer. */
+  
   var pendCambios = cambiosPendientesSinave();
   var ultimo = estado.ajustes.sinaveUltimoResumen;
   var nuevos = (pendCambios.nuevos.length || pendCambios.confirmados.length)
@@ -10283,9 +10229,7 @@ function secNebulizacion() {
   var haT = C.suma(neb, 'haTrabajadas'), haP = C.suma(neb, 'haProgramadas');
   var porJur = C.agrupar(neb, function (r) { return r.jur; }, ['haTrabajadas', 'haProgramadas', 'casas', 'habitantes'])
     .sort(function (a, b) { return a.clave - b.clave; });
-  /* Gasto folio por folio desde «NEBU PLATAFORMA» si la base la trae
-     (operativos con 2+ folios de insecticida vienen individuales);
-     hectáreas/casas/habitantes siguen de DESCARGA NEB. */
+  
   var gastoNebu = datasetAnio('nebulizacion').gastoNebu;
   var filasGasto = filtrarInsecticida('nebulizacion',
     gastoNebu && gastoNebu.length ? C.filtrar(gastoNebu, jurs) : neb);
@@ -10567,7 +10511,7 @@ function secEntomologia() {
   return html;
 }
 
-/* Encuesta vs verificación separados (Ruben, 21/12/2026). */
+
 function bloqueEncuestaVerificacion(ento) {
   function esVerif(r) { return /VERIF/.test(C.norm(r.tipoEstudio)); }
   function esEncuesta(r) { return /ENCUESTA/.test(C.norm(r.tipoEstudio)); }
@@ -10703,16 +10647,14 @@ function htmlSemaforoCaducidad(dias) {
 }
 function secInsumos() {
   var jurs = jursActivas();
-  /* v2.7: Insumos también toma el gasto de nebulización de
-     «NEBU PLATAFORMA» (folio individual); sin esto caía a DESCARGA NEB
-     y los folios salían combinados con punto y coma. */
+  
   var datasets = { nebulizacion: regs('nebulizacion'),
     gastoNebu: datasetAnio('nebulizacion').gastoNebu || null,
     rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario') };
   var gasto = C.gastoPorInsecticida(datasets, jurs);
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(365);
-  var todosLotes = alertasActuales(100000); /* semáforo completo */
+  var todosLotes = alertasActuales(100000); 
   var existencias = C.filtrar(existenciasActuales(), jurs);
   var resumen = C.resumenExistencias(existenciasActuales(), jurs,
     estado.ajustes.equivalencias, datasets);
@@ -10720,7 +10662,7 @@ function secInsumos() {
     '<p class="t-detalle">Lo importante primero: qué hay, cuánto ' +
     'alcanza y qué caduca pronto. El detalle por lote y folio está ' +
     'abajo, desplegable.</p>';
-  /* v3.8: resumen amigable para el usuario final. */
+  
   var caducan90 = alertasActuales(90);
   var comparablesIni = resumen.filter(function (g) {
     return g.semanasRestantes != null;
@@ -10738,7 +10680,7 @@ function secInsumos() {
           ' semanas' : 'sin estimación de consumo') +
     '</div>';
 
-  /* --- existencia actual: presentaciones como cifra principal --- */
+  
   html += '<h3>¿Qué hay y cuánto alcanza?' +
     (jurs ? ' <span class="t-detalle">jurisdicciones ' + jurs.join(' y ') +
       '</span>' : ' <span class="t-detalle">todo el estado</span>') + '</h3>';
@@ -10784,7 +10726,7 @@ function secInsumos() {
       'litros/kg. «Alcanza para» usa el ritmo de consumo de las últimas ' +
       '8 semanas; donde las unidades no son comparables no se inventa ' +
       'conversión.</p>';
-    /* detalle por jurisdicción y lote */
+    
     var detalle = existencias.filter(function (r) { return r.existencia > 0; })
       .sort(function (a, b) {
         return (a.caducidad || '9999') < (b.caducidad || '9999') ? -1 : 1;
@@ -10804,7 +10746,7 @@ function secInsumos() {
                 (dias < 0 ? 'caducado hace ' + fmt(-dias) : fmt(dias)) +
                 ' días)' : '')];
         }));
-    /* equivalencias editables */
+    
     var presentaciones = [];
     existenciasActuales().forEach(function (r) {
       if (r.presentacion && presentaciones.indexOf(r.presentacion) < 0)
@@ -10833,9 +10775,7 @@ function secInsumos() {
   }
 
 
-  /* v3.9: avance dinámico por folio de lote contra su presentación
-     (Ruben): reportado vs presentación con barra y faltante; folio
-     completo = dado de baja, fuera del gasto reportable. */
+  
   var avanceFolios = C.avanceFoliosLote(datasets, existenciasActuales(),
     jurs, estado.ajustes.equivalencias);
   var foliosBaja = {};
@@ -10908,7 +10848,7 @@ function secInsumos() {
         'avance por folio.</p>');
 
   html += analisisInsumos(resumen, alertas);
-  /* --- gasto y captura manual (v1) --- */
+  
   var gastoFiltrado = filtroInsecticida.insumos
     ? gasto.filter(function (g) {
         return g.insecticida === filtroInsecticida.insumos; }) : gasto;
@@ -11029,12 +10969,7 @@ function analisisInsumos(resumen, alertas) {
       ': su consumo se reporta en otra unidad y no se inventa la conversión; vigila su existencia en presentaciones.' : null
   ]);
 }
-/* ---------- v2.8: Consulta IA (una sola pestaña) ----------
-   Local: análisis preparado desde los datos agregados, sin internet.
-   En línea opcional: cada quien pone su propia llave de Gemini en
-   Ajustes; nunca se incrusta una llave compartida y nunca se envían
-   nombres, CURP ni teléfonos de pacientes, solo agregados y folios
-   operativos (Ruben, 21/12/2026). */
+
 var consultaRespuesta = '';
 function resumenParaIA() {
   var jurs = jursActivas(), anio = anioActivo();
@@ -11255,7 +11190,7 @@ function insumosPorTerminarse(jurs) {
       }));
 }
 
-/* ---------- clima (Open-Meteo, caché local) ---------- */
+
 function climaDeJurs(anio, jurs) {
   var lista = jurs || [1, 2, 3, 4, 5, 6, 7, 8];
   var porAnio = estado.clima[anio] || {};
@@ -11283,7 +11218,7 @@ function descargarClima(anio, jurs, forzar) {
   var lista = jurs || [1, 2, 3, 4, 5, 6, 7, 8];
   if (!estado.clima[anio]) estado.clima[anio] = {};
   var hoy = new Date();
-  /* Días vecinos para completar la primera y última semana epidemiológica. */
+  
   var inicio = (anio - 1) + '-12-28';
   var fin = anio < hoy.getFullYear() ? (anio + 1) + '-01-04'
     : hoy.toISOString().slice(0, 10);
@@ -11423,10 +11358,9 @@ function dibujarGraficaClima(serie, climaSemanas) {
   }
 }
 
-/* ---------- Indicadores (como INDICADOR/DINAMICAS de la base Dengue
-   y la gráfica de georreferenciación) ---------- */
 
-/* ---------- v2.3: pestaña PHMR con mapa de calor ahí mismo ---------- */
+
+
 function controlesMapaPHMR() {
   var maxSem = datasetAnio('ovitrampas').maxSemana || 52;
   if (mapaEstado.semanaOvi == null || mapaEstado.semanaOvi > maxSem ||
@@ -11502,7 +11436,7 @@ function secPHMR() {
   return html;
 }
 
-/* ---------- v2.3: Indicadores visuales por periodo ---------- */
+
 var indPeriodo = 'semanal';
 function selectorPeriodo() {
   var ops = [['semanal', 'Semanal'], ['mensual', 'Mensual'],
@@ -11516,11 +11450,7 @@ function selectorPeriodo() {
     'por el periodo elegido. Toca una barra para ver su detalle; cada ' +
     'gráfica se puede descargar en imagen de alta calidad.</p>';
 }
-/* ---------- v2.8: Indicadores oficiales (gráficas de Ruben) ----------
-   Reemplazan a las gráficas anteriores de Indicadores (21/12/2026):
-   PHMR vs acciones, indicador rociado a caso, atención a casos,
-   dona de diagnósticos y tabla de indicadores trimestrales.
-   Datos estatales en las oficiales; PHMR según jurisdicciones. */
+
 var grafPeriodo = { phmr: 'semanal', rociado: 'anual', atencion: 'anual', dona: 'anual' };
 var trimIndicadoresSel = null;
 function chipsPeriodoGraf(id, incluirAnual) {
@@ -11537,7 +11467,7 @@ function tarjetaGraficaPeriodo(titulo, id, periodoId, incluirAnual, nota) {
     (nota ? '<p class="t-detalle">' + nota + '</p>' : '') +
     envolverGrafica(id, 'grafica-alta', titulo) + detalleGrafica(id) + '</div>';
 }
-/* Casos del periodo más reciente del tipo elegido (o todo el año). */
+
 function casosDePeriodo(casos, tipo, anio) {
   if (tipo === 'anual' || !tipo) return { lista: casos, etiqueta: 'Año ' + anio };
   var mejor = null;
@@ -11603,7 +11533,7 @@ function comboPHMR(canvas, filas) {
   ctx.fillStyle = '#2e7d32'; ctx.textAlign = 'left';
   ctx.fillText(fmt(maxCasos), izq + ancho + 4, arriba + 8);
   ctx.fillText('0', izq + ancho + 4, arriba + alto);
-  /* leyenda */
+  
   ctx.textAlign = 'left'; ctx.font = '11px sans-serif';
   var ley = [['PHMR', '#1565c0'], ['Probables', '#2e7d32'], ['Confirmados', '#c62828']];
   var lx = izq;
@@ -11707,9 +11637,7 @@ function barrasApiladasPct(canvas, filas) {
     ctx.fillText('JS' + f.jur, x + bw / 2, h - 8);
   });
 }
-/* Comportamiento de ovitrampas PHMR vs acciones: vive en la pestaña
-   PHMR desde v3.0 (Ruben, 21/12/2026), sustituyendo la gráfica que
-   estaba ahí; salió de Indicadores. */
+
 function bloqueComportamientoOvitrampas() {
   var jurs = jursActivas(), anio = anioActivo();
   
@@ -11758,12 +11686,12 @@ function bloqueIndicadoresNuevos() {
   var jurs = jursActivas(), anio = anioActivo();
   var dengueTodo = C.casosParaPendientes(regs('dengue'), regs('sinaveDengue'));
   var rcTodo = regs('rc');
-  /* --- 2 y 3. Rociado / atención estatal por jurisdicción --- */
+  
   var perRociado = casosDePeriodo(dengueTodo, grafPeriodo.rociado, anio);
   var atRociado = C.atencionPorJurisdiccion(perRociado.lista, rcTodo);
   var perAtencion = casosDePeriodo(dengueTodo, grafPeriodo.atencion, anio);
   var atAtencion = C.atencionPorJurisdiccion(perAtencion.lista, rcTodo);
-  /* --- 4. Dona de diagnósticos estatal --- */
+  
   var perDona = casosDePeriodo(dengueTodo, grafPeriodo.dona, anio);
   var dona = C.donaDiagnosticos(perDona.lista);
   var coloresDona = { DCSA: '#e53935', DG: '#ef6c00', DNG: '#fdd835',
@@ -11835,9 +11763,7 @@ function bloqueIndicadoresNuevos() {
   }, 30);
   return html;
 }
-/* Cobertura de lectura contra ovitrampas instaladas oficiales:
-   meta semanal por jurisdicción; mes/trimestre = meta × semanas
-   epidemiológicas del periodo (Ruben, 21/12/2026). */
+
 function bloqueOvitrampasOficial() {
   var anio = anioActivo();
   var filas = C.OVITRAMPAS_OFICIAL.map(function (o) {
@@ -11943,12 +11869,7 @@ function bloqueIndicadoresTrimestrales() {
     tabla(['Indicador', 'Avance', 'Meta', 'Estado', 'Nota'], filas);
 }
 
-/* ---------- v3.9: georreferenciación de casos ----------
-   Gráfica estilo la imagen de Ruben (barras SI azul / NO rojo por
-   jurisdicción 1-8 con número sobre cada barra), porcentaje por
-   jurisdicción, lista de NO georreferenciados con folio VEC_ID y
-   colonia para corregirlos, y mapa de coordenadas con filtros por
-   diagnóstico y semana, capas y exportar KML. Sin datos personales. */
+
 var filtroGeorref = { diag: '', semana: '', capaSectores: true,
   capaManzanas: true, capaBase: false, escala: null, cx: null, cy: null };
 function categoriaDiagGeorref(c, denguePorFolio) {
@@ -11970,6 +11891,7 @@ function puntosGeorref() {
       var d = denguePorFolio[c.folio] || {};
       return { folio: c.folio, lon: c.lon, lat: c.lat, jur: c.jur,
         sem: c.sem != null ? c.sem : d.sem,
+        fecha: d.fNotif || d.fSintomas || null,
         diag: categoriaDiagGeorref(c, denguePorFolio),
         colonia: d.colonia || '', municipio: d.municipio || '' };
     });
@@ -12027,7 +11949,7 @@ function dibujarGraficaGeorref(canvas, filas, anio) {
     ctx.font = 'bold 13px sans-serif';
     ctx.fillText(String(f.jur), x0 + bw / 2, arriba + alto + 20);
   });
-  /* leyenda SI / NO a la derecha, como la imagen */
+  
   var lx = izq + ancho + 10, ly = arriba + alto / 2 - 16;
   ctx.textAlign = 'left'; ctx.font = '12px sans-serif';
   ctx.fillStyle = '#4f81bd'; ctx.fillRect(lx, ly - 10, 12, 12);
@@ -12114,6 +12036,168 @@ function dibujarMapaGeorref() {
     (filtroGeorref.semana ? ' · semana ' + filtroGeorref.semana : '') +
     '. Rojo grave, naranja alarma, amarillo no grave.';
 }
+
+
+var animCasos = { periodo: 'semana', indice: null, timer: null };
+function marcosCasos() {
+  var puntos = puntosGeorref().filter(function (pt) {
+    return pt.sem != null || pt.fecha;
+  });
+  var anio = anioActivo(), grupos = {};
+  puntos.forEach(function (pt) {
+    var clave, etiqueta, orden;
+    if (animCasos.periodo === 'semana') {
+      if (pt.sem == null) return;
+      clave = 'S' + pt.sem; etiqueta = 'Semana epidemiológica ' + pt.sem;
+      orden = pt.sem;
+    } else {
+      var fecha = pt.fecha;
+      if (!fecha && pt.sem != null) {
+        var per = C.periodoDeSemana(pt.sem, anio,
+          animCasos.periodo === 'mes' ? 'mensual' : 'trimestral');
+        clave = per.clave; etiqueta = per.etiqueta; orden = per.orden;
+      } else if (fecha) {
+        var mes = +fecha.slice(5, 7);
+        if (animCasos.periodo === 'mes') {
+          clave = fecha.slice(0, 7);
+          etiqueta = C.MESES_CORTOS[mes - 1] + ' ' + fecha.slice(0, 4);
+          orden = mes;
+        } else {
+          var trim = Math.floor((mes - 1) / 3) + 1;
+          clave = fecha.slice(0, 4) + '-T' + trim;
+          etiqueta = 'Trimestre ' + trim + ' ' + fecha.slice(0, 4);
+          orden = trim;
+        }
+      } else return;
+    }
+    if (!grupos[clave]) grupos[clave] = { clave: clave,
+      etiqueta: etiqueta, orden: orden, puntos: [] };
+    grupos[clave].puntos.push(pt);
+  });
+  return Object.keys(grupos).map(function (k) { return grupos[k]; })
+    .sort(function (a, b) { return a.orden - b.orden; });
+}
+function dibujarFrameCasos(ctx, w, h, marcos, indice) {
+  var jurs = jursActivas();
+  ctx.fillStyle = '#eef3f1'; ctx.fillRect(0, 0, w, h);
+  var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
+  POLIGONOS.filter(function (pp) {
+    return !jurs || jurs.indexOf(pp.j) >= 0;
+  }).forEach(function (pp) { pp.r.forEach(function (ring) {
+    ring.forEach(function (pt) {
+      if (pt[0] < minLon) minLon = pt[0]; if (pt[0] > maxLon) maxLon = pt[0];
+      if (pt[1] < minLat) minLat = pt[1]; if (pt[1] > maxLat) maxLat = pt[1];
+    }); }); });
+  if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
+  var escala = Math.min(w / (maxLon - minLon), (h - 64) / (maxLat - minLat)) * 0.96;
+  var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
+  function X(lon) { return w / 2 + (lon - cx) * escala; }
+  function Y(lat) { return 64 + (h - 64) / 2 - (lat - cy) * escala; }
+  var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
+    '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
+  POLIGONOS.forEach(function (pp) {
+    var activa = !jurs || jurs.indexOf(pp.j) >= 0;
+    ctx.beginPath();
+    pp.r.forEach(function (ring) {
+      ring.forEach(function (pt, i) {
+        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
+        else ctx.lineTo(X(pt[0]), Y(pt[1]));
+      });
+      ctx.closePath();
+    });
+    ctx.fillStyle = activa ? coloresJur[(pp.j - 1) % 8] : '#e0e0e0';
+    ctx.globalAlpha = activa ? 0.55 : 0.3; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.7; ctx.stroke();
+  });
+  var coloresDiag = { grave: '#b71c1c', alarma: '#ef6c00',
+    'no grave': '#f9a825', otros: '#78909c' };
+  var acumulado = 0;
+  marcos.forEach(function (marco, i) {
+    if (i > indice) return;
+    acumulado += marco.puntos.length;
+    var esActual = i === indice;
+    marco.puntos.forEach(function (pt) {
+      ctx.beginPath();
+      ctx.arc(X(pt.lon), Y(pt.lat), esActual ? 5 : 3, 0, 7);
+      ctx.fillStyle = coloresDiag[pt.diag] || '#78909c';
+      ctx.globalAlpha = esActual ? 1 : 0.55; ctx.fill();
+      ctx.globalAlpha = 1;
+      if (esActual) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    });
+  });
+  
+  ctx.fillStyle = '#00696e'; ctx.fillRect(0, 0, w, 56);
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
+  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.fillText('Casos probables · ' + marcos[indice].etiqueta, 14, 26);
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.fillText(fmt(acumulado) + ' casos acumulados · +' +
+    fmt(marcos[indice].puntos.length) + ' en el periodo · ' +
+    'rojo grave, naranja alarma, amarillo no grave', 14, 47);
+}
+function reproducirAnimCasos() {
+  var marcos = marcosCasos();
+  if (!marcos.length) { alert('Sin casos con fecha/semana para animar.'); return; }
+  var canvas = $('#mapa-georref');
+  if (!canvas) return;
+  if (animCasos.timer) {
+    clearInterval(animCasos.timer); animCasos.timer = null;
+    var b0 = $('#anim-casos-play');
+    if (b0) b0.textContent = '▶ Reproducir aparición de casos';
+    return;
+  }
+  var i = 0;
+  var btn = $('#anim-casos-play');
+  if (btn) btn.textContent = '⏸ Detener animación';
+  var paso = function () {
+    animCasos.indice = i;
+    var dpr = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth, h = canvas.clientHeight || 340;
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dibujarFrameCasos(ctx, w, h, marcos, i);
+    var info = $('#mapa-georref-info');
+    if (info) info.textContent = marcos[i].etiqueta + ' · ' +
+      fmt(marcos.slice(0, i + 1).reduce(function (a, m) {
+        return a + m.puntos.length; }, 0)) + ' casos acumulados.';
+    i++;
+    if (i >= marcos.length) {
+      clearInterval(animCasos.timer); animCasos.timer = null;
+      if (btn) btn.textContent = '▶ Reproducir aparición de casos';
+    }
+  };
+  paso();
+  animCasos.timer = setInterval(paso, animCasos.periodo === 'semana' ? 450 : 900);
+}
+function descargarAnimCasosGIF() {
+  var marcos = marcosCasos();
+  if (!marcos.length) { alert('Sin casos con fecha/semana para animar.'); return; }
+  var w = 640, h = 640;
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+  var frames = marcos.map(function (marco, i) {
+    dibujarFrameCasos(ctx, w, h, marcos, i);
+    return { rgba: ctx.getImageData(0, 0, w, h).data,
+      delayCs: animCasos.periodo === 'semana' ? 45 : 90 };
+  });
+  var gif = C.codificarGIF(frames, w, h);
+  var nombre = 'casos-probables-' + animCasos.periodo + '.gif';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    var bin = '';
+    for (var i = 0; i < gif.length; i += 8192)
+      bin += String.fromCharCode.apply(null, gif.subarray(i, i + 8192));
+    alert(window.TableroNative.guardarArchivo(btoa(bin), nombre, 'image/gif'));
+    return;
+  }
+  var blob = new Blob([gif], { type: 'image/gif' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+
 function descargarKMLGeorref() {
   var puntos = puntosGeorrefFiltrados();
   if (!puntos.length) {
@@ -12204,6 +12288,21 @@ function bloqueGeorreferenciacion() {
     controlesCapasZoom('georref', filtroGeorref) +
     '<button class="btn-mini" id="descargar-kml-georref">' +
     '⬇ Descargar KML (Earth/QGIS)</button></div>' +
+    '<div class="controles">' +
+    '<label>Aparición de casos por <select id="anim-casos-periodo">' +
+    [['semana', 'Semana'], ['mes', 'Mes'], ['trimestre', 'Trimestre']]
+      .map(function (op) {
+        return '<option value="' + op[0] + '"' +
+          (animCasos.periodo === op[0] ? ' selected' : '') + '>' +
+          op[1] + '</option>';
+      }).join('') + '</select></label>' +
+    '<button class="btn-mini" id="anim-casos-play">' +
+    '▶ Reproducir aparición de casos</button>' +
+    '<button class="btn-mini" id="anim-casos-gif">' +
+    '⬇ Descargar animación (GIF)</button>' +
+    '<span class="t-detalle">Los casos aparecen acumulados con ' +
+    'leyenda de fecha; el GIF se genera en la app y se ve en el ' +
+    'teléfono.</span></div>' +
     '<canvas id="mapa-georref" class="mapa-acciones"></canvas>' +
     '<div id="mapa-georref-info" class="t-detalle"></div>' +
     '<p>' + botonDescargaGrafica('mapa-georref',
@@ -12213,6 +12312,14 @@ function bloqueGeorreferenciacion() {
     dibujarMapaGeorref();
     var btn = $('#descargar-kml-georref');
     if (btn) btn.onclick = descargarKMLGeorref;
+    var selPer = $('#anim-casos-periodo');
+    if (selPer) selPer.onchange = function () {
+      animCasos.periodo = selPer.value; animCasos.indice = null;
+    };
+    var btnPlay = $('#anim-casos-play');
+    if (btnPlay) btnPlay.onclick = reproducirAnimCasos;
+    var btnGif = $('#anim-casos-gif');
+    if (btnGif) btnGif.onclick = descargarAnimCasosGIF;
   }, 30);
   return html;
 }
@@ -12398,8 +12505,7 @@ function secImportar() {
     '<label class="btn grande">Elegir archivos (Excel o SINAVE .rar/.txt)' +
     '<input type="file" id="archivos" accept=".xlsx,.rar,.txt" multiple hidden></label>' +
     '<div id="import-salida"></div>' +
-    /* Android: carpeta por enlace con puente nativo. En web la
-       sección OAuth de arriba es la ruta (v3.6). */
+    
     (esWeb ? '' :
     '<h3>Carpeta compartida (Google Drive)</h3>' +
     '<p>Pega el enlace de la carpeta y toca <b>«Sincronizar carpeta»</b>: la app lista ' +
@@ -12546,8 +12652,7 @@ function render() {
       : '';
   }
   enlazarNav();
-  /* Render diferido: la navegación responde al instante y la sección
-     pesada se pinta en el siguiente cuadro; si tarda, se ve «Cargando…». */
+  
   var timer = setTimeout(function () {
     if (seq === _renderSeq) mostrarCargando('Cargando sección…');
   }, 140);
@@ -12795,8 +12900,7 @@ function enlazar() {
   };
   var enlaceGM = $('#enlace-google-maps');
   if (enlaceGM) enlaceGM.onclick = function () {
-    /* En el APK el enlace target=_blank no salía del WebView; se abre
-       con el puente nativo en la app de Google Maps/navegador. */
+    
     var url = enlaceGM.dataset.url;
     if (window.TableroNative && window.TableroNative.abrirEnlace)
       window.TableroNative.abrirEnlace(url);
@@ -12819,6 +12923,78 @@ function enlazar() {
       if (!filtroAcciones[partes[0]]) filtroAcciones[partes[0]] = {};
       filtroAcciones[partes[0]][partes[1]] = sel.value;
       render();
+    };
+  });
+  $$('[data-acumulado-accion]').forEach(function (chk) {
+    chk.onchange = function () {
+      var clave = chk.dataset.acumuladoAccion;
+      if (!filtroAcciones[clave]) filtroAcciones[clave] = {};
+      filtroAcciones[clave].acumulado = chk.checked;
+      render();
+    };
+  });
+  $$('[data-semana-accion]').forEach(function (b) {
+    b.onclick = function () {
+      var partes = b.dataset.semanaAccion.split(':');
+      var clave = partes[0], paso = +partes[1];
+      if (!filtroAcciones[clave]) filtroAcciones[clave] = {};
+      var f = filtroAcciones[clave];
+      var actual = f.semana ? +f.semana : null;
+      
+      var sel = document.querySelector(
+        '[data-filtro-accion="' + clave + ':semana"]');
+      var opciones = sel ? Array.prototype.map.call(sel.options,
+        function (o) { return o.value; }).filter(Boolean).map(Number) : [];
+      if (!opciones.length) return;
+      if (actual == null)
+        f.semana = String(paso < 0 ? opciones[opciones.length - 1]
+          : opciones[0]);
+      else {
+        var i = opciones.indexOf(actual);
+        var j = Math.min(opciones.length - 1, Math.max(0, i + paso));
+        f.semana = String(opciones[j]);
+      }
+      render();
+    };
+  });
+  $$('[data-sincubrir-accion]').forEach(function (chk) {
+    chk.onchange = function () {
+      var clave = chk.dataset.sincubrirAccion;
+      if (!filtroAcciones[clave]) filtroAcciones[clave] = {};
+      filtroAcciones[clave].sinCubrir = chk.checked;
+      render();
+    };
+  });
+  $$('[data-animar-accion]').forEach(function (b) {
+    b.onclick = function () {
+      var clave = b.dataset.animarAccion;
+      if (window._animAcciones) {
+        clearInterval(window._animAcciones);
+        window._animAcciones = null;
+        b.textContent = '▶ Reproducir avance';
+        return;
+      }
+      var sel = document.querySelector(
+        '[data-filtro-accion="' + clave + ':semana"]');
+      var opciones = sel ? Array.prototype.map.call(sel.options,
+        function (o) { return o.value; }).filter(Boolean).map(Number) : [];
+      if (!opciones.length) return;
+      if (!filtroAcciones[clave]) filtroAcciones[clave] = {};
+      var f = filtroAcciones[clave];
+      f.acumulado = true;
+      var i = 0;
+      b.textContent = '⏸ Detener';
+      var paso = function () {
+        f.semana = String(opciones[i]);
+        render();
+        i++;
+        if (i >= opciones.length) {
+          clearInterval(window._animAcciones);
+          window._animAcciones = null;
+        }
+      };
+      paso();
+      window._animAcciones = setInterval(paso, 800);
     };
   });
   $$('[data-capa-mapa]').forEach(function (chk) {
@@ -12902,9 +13078,7 @@ function enlazar() {
     semOvi._timer = setTimeout(programarDibujoMapa, 90);
   };
 }
-/* Chips de semana de rendimiento: actualiza SOLO la tabla del bloque
-   (sin render() completo), conservando la posición de scroll y con
-   una transición discreta de opacidad. */
+
 function enlazarChipsRendimiento(raiz) {
   $$('[data-rend-semana]', raiz).forEach(function (b) {
     b.onclick = function () {
@@ -12934,7 +13108,7 @@ function enlazarChipsRendimiento(raiz) {
   });
 }
 
-/* ---------- bienvenida ---------- */
+
 function mostrarBienvenida() {
   var el = $('#bienvenida');
   if (!el) return;
@@ -12977,29 +13151,24 @@ function mostrarBienvenida() {
   };
 }
 
-/* ---------- arranque ---------- */
+
 Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv')])
   .then(function (vals) {
   if (vals[0]) estado.datos = vals[0];
   migrarDatos();
-  /* Migración al guardado por base (v1.9): reescribe en el formato
-     nuevo y borra el valor gigante anterior. */
-  guardarDatos().catch(function () { /* se reintenta al importar */ });
+  
+  guardarDatos().catch(function () {  });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
   procesarRetornoOAuth();
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
   if (vals[4]) estado.catalogoAprendido = vals[4];
-  /* v1.6: la capa de manzanas ubica las que faltaban en el mapa sin
-     tener que reimportar PRIMARIO_OV. */
+  
   if (rellenarCoordenadasPrimario() > 0) guardarDatos();
   if (window.TableroNative && window.TableroNative.setMorningSync)
     window.TableroNative.setMorningSync(estado.ajustes.syncManana !== false);
   if (MODO_SYNC_FONDO) {
-    /* Sincronización de las 6:45 sin abrir la app: el servicio nativo
-       carga esta página sin pantalla, baja la carpeta (incl. SINAVE
-       .rar/.txt), notifica el resumen general estatal SINAVE del día
-       (aunque sea cero, una vez al día) y se apaga. */
+    
     var terminarFondo = function (ok, mensaje) {
       if (window.TableroNative && window.TableroNative.syncFondoTerminado)
         window.TableroNative.syncFondoTerminado(!!ok, mensaje || '');
@@ -13011,7 +13180,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     }, function (e) { terminarFondo(false, e && e.message); });
     return;
   }
-  /* Widget SINAVE: el toque abre la app en la pestaña SINAVE. */
+  
   window.__irSeccion = function (sec) {
     if (SECCIONES.some(function (x) { return x[0] === sec; })) {
       estado.seccion = sec; render();
@@ -13025,19 +13194,13 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
   actualizarResumenNativo();
   revisarAlertasInsumos(false);
-  /* v3.2: la primera vez se reevalúa la notificación de pendientes
-     para reemplazar la vieja (conteo estatal con «ver todo») por la
-     de tus jurisdicciones, con el mismo id. */
+  
   if (!localStorage.getItem('tv-alerta-rc-v32')) {
     localStorage.setItem('tv-alerta-rc-v32', '1');
     localStorage.removeItem('tv-ultima-alerta-rc');
     revisarPendientesRC(true);
   } else revisarPendientesRC(false);
-  /* Revisión automática de la carpeta compartida al abrir (reintento
-     si la sincronización de la mañana no pudo correr). En iPhone:
-     con token vigente sincroniza; si venció y la cuenta ya estaba
-     conectada, renueva en silencio una vez por sesión (sin bucle:
-     si Google pide confirmar, se reintenta tras 12 h o con botón). */
+  
   if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave) {
     if (hayPuenteDrive() || tokenDriveOAuthVigente())
       setTimeout(function () { sincronizarDrive(null, true); }, 2500);
