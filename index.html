@@ -111,6 +111,37 @@ details.desplegable summary{font-weight:600;color:var(--teal-osc)}
 #aviso-flotante .aviso-detalle{display:flex;justify-content:space-between;gap:12px;padding:7px 2px 0;font-size:14px;color:#e6f6f7}
 #aviso-flotante .aviso-detalle b{white-space:nowrap}
 #aviso-flotante .aviso-cerrar{position:absolute;top:8px;right:10px;background:none;border:0;color:#fff;font-size:24px;line-height:1;cursor:pointer;padding:4px}
+
+/* v3.8: vistazo, insumos amigables, ruta y modo campo */
+.vistazo .tarjeta{border-top:4px solid var(--teal)}
+.vistazo .t-valor{font-size:32px}
+.acciones-vistazo{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.acciones-vistazo .btn{flex:1;min-width:200px}
+.btn-campo{padding:11px 16px;font-weight:700;color:var(--teal-osc)}
+.buscar-folio{margin:12px 0}
+.fila-buscar{display:flex;gap:8px}
+.fila-buscar input{flex:1;min-width:0}
+.resultado-folio{margin-top:10px}
+.comparativa{margin:10px 0}
+.comparativa .t-valor{display:none}
+.ruta-dia{margin:12px 0}
+.interruptor{display:flex;gap:10px;align-items:flex-start;font-size:16px}
+.interruptor input{width:24px;height:24px;flex:none}
+.insumos-tarjetas{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.insumo-tarjeta{border-top:4px solid var(--teal)}
+.insumo-valor{font-size:21px;line-height:1.25}
+.insumo-alcanza{margin:8px 0 0;font-size:14.5px}
+body.campo{font-size:18px}
+body.campo main{max-width:none;padding:10px 10px 60px}
+body.campo header h1{font-size:23px}
+body.campo #nav button{padding:14px 20px;font-size:17px}
+body.campo .btn,body.campo .btn-mini{padding:16px 22px;font-size:18px;border-radius:14px}
+body.campo .controles{font-size:17px;gap:14px}
+body.campo .controles input[type=checkbox]{width:28px;height:28px}
+body.campo #mapa{height:78vh}
+body.campo .t-valor{font-size:34px}
+body.campo table{font-size:16px}
+body.campo th,body.campo td{padding:12px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
@@ -5695,6 +5726,235 @@ function indicadorFederalMontemorelos(larvario) {
       cumple: nSec >= 7 && nMan >= 22 && g.casas >= 88 };
   }).sort(function (a, b) { return a.mes - b.mes; });
 }
+/* --- v3.8 (Ruben, 22/12/2026) --- */
+/* Perímetro de una zona recomendada: envolvente convexa de los
+   vértices de sus manzanas, para delimitar hasta dónde llega cada
+   jornada cuando las zonas están seguidas. puntos: [[lon,lat],...]
+   Devuelve anillo cerrado [[lon,lat],...] o []. */
+function envolventeConvexa(puntos) {
+  var pts = (puntos || []).filter(function (p) {
+    return p && p[0] != null && p[1] != null;
+  }).map(function (p) { return [p[0], p[1]]; })
+    .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+  var unicos = [];
+  pts.forEach(function (p) {
+    var u = unicos[unicos.length - 1];
+    if (!u || u[0] !== p[0] || u[1] !== p[1]) unicos.push(p);
+  });
+  if (unicos.length < 3) return unicos;
+  function cruz(o, a, b) {
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  }
+  var inferior = [], superior = [], i, t;
+  for (i = 0; i < unicos.length; i++) {
+    while (inferior.length >= 2 &&
+        cruz(inferior[inferior.length - 2],
+          inferior[inferior.length - 1], unicos[i]) <= 0) inferior.pop();
+    inferior.push(unicos[i]);
+  }
+  for (i = unicos.length - 1; i >= 0; i--) {
+    t = unicos[i];
+    while (superior.length >= 2 &&
+        cruz(superior[superior.length - 2],
+          superior[superior.length - 1], t) <= 0) superior.pop();
+    superior.push(t);
+  }
+  inferior.pop(); superior.pop();
+  var anillo = inferior.concat(superior);
+  if (anillo.length) anillo.push(anillo[0].slice());
+  return anillo;
+}
+function perimetroPlan(plan) {
+  var puntos = [];
+  ((plan && plan.manzanas) || []).forEach(function (m) {
+    (m.puntos || []).forEach(function (p) { puntos.push(p); });
+  });
+  return envolventeConvexa(puntos);
+}
+function escaparXml(s) {
+  return String(s == null ? '' : s).replace(/[<>&'"]/g, function (c) {
+    return { '<': '&lt;', '>': '&gt;', '&': '&amp;',
+      "'": '&apos;', '"': '&quot;' }[c];
+  });
+}
+/* KML válido para Google Earth/QGIS. capas: [{nombre, placemarks:
+   [{nombre, descripcion, tipo:'poligono'|'punto', puntos:[[lon,lat]],
+   color:'aabbggrr' KML}]}]. Sin datos personales: quien llama decide
+   qué capas visibles entran. */
+function generarKML(capas, nombreDocumento) {
+  var estilos = {}, listaEstilos = [];
+  function estiloDe(color) {
+    color = color || 'ff6a1b9a';
+    if (!estilos[color]) {
+      estilos[color] = 'estilo-' + listaEstilos.length;
+      listaEstilos.push({ id: estilos[color], color: color });
+    }
+    return estilos[color];
+  }
+  (capas || []).forEach(function (capa) {
+    (capa.placemarks || []).forEach(function (pm) { estiloDe(pm.color); });
+  });
+  function coords(puntos) {
+    return (puntos || []).map(function (p) {
+      return Number(p[0]).toFixed(6) + ',' + Number(p[1]).toFixed(6) + ',0';
+    }).join(' ');
+  }
+  var out = ['<?xml version="1.0" encoding="UTF-8"?>',
+    '<kml xmlns="http://www.opengis.net/kml/2.2">',
+    '<Document>',
+    '<name>' + escaparXml(nombreDocumento || 'Vectores Estatal') + '</name>'];
+  listaEstilos.forEach(function (e) {
+    out.push('<Style id="' + e.id + '"><LineStyle><color>' + e.color +
+      '</color><width>2.5</width></LineStyle><PolyStyle><color>' +
+      ('33' + e.color.slice(2)) + '</color></PolyStyle>' +
+      '<IconStyle><color>' + e.color + '</color><scale>0.9</scale>' +
+      '</IconStyle></Style>');
+  });
+  (capas || []).forEach(function (capa) {
+    if (!(capa.placemarks || []).length) return;
+    out.push('<Folder><name>' + escaparXml(capa.nombre) + '</name>');
+    capa.placemarks.forEach(function (pm) {
+      out.push('<Placemark><name>' + escaparXml(pm.nombre) + '</name>');
+      if (pm.descripcion)
+        out.push('<description>' + escaparXml(pm.descripcion) +
+          '</description>');
+      out.push('<styleUrl>#' + estiloDe(pm.color) + '</styleUrl>');
+      if (pm.tipo === 'poligono') {
+        var anillo = (pm.puntos || []).slice();
+        if (anillo.length &&
+            (anillo[0][0] !== anillo[anillo.length - 1][0] ||
+             anillo[0][1] !== anillo[anillo.length - 1][1]))
+          anillo.push(anillo[0]);
+        out.push('<Polygon><outerBoundaryIs><LinearRing><coordinates>' +
+          coords(anillo) +
+          '</coordinates></LinearRing></outerBoundaryIs></Polygon>');
+      } else {
+        var p = (pm.puntos || [])[0] || [0, 0];
+        out.push('<Point><coordinates>' + coords([p]) +
+          '</coordinates></Point>');
+      }
+      out.push('</Placemark>');
+    });
+    out.push('</Folder>');
+  });
+  out.push('</Document></kml>');
+  return out.join('\n');
+}
+/* Buscar un folio VEC_ID: caso + estado de rociado, sin datos
+   personales. Pendiente solo si no hay ningún reporte. */
+function buscarFolio(folio, casos, rc, hoyISO) {
+  var buscado = String(folio || '').trim();
+  if (!buscado) return null;
+  var caso = null;
+  (casos || []).forEach(function (c) {
+    if (String(c.folio) === buscado) caso = c;
+  });
+  if (!caso) return { encontrado: false, folio: buscado };
+  var pend = foliosPendientes([caso], rc || [], null, hoyISO);
+  var estado, detalle = '';
+  if (pend.pendientes.length) {
+    var p = pend.pendientes[0];
+    estado = p.estado === 'vencido' ? 'Pendiente: sin reporte (pasó 72 h)'
+      : p.estado === 'porVencer'
+        ? 'Pendiente: sin reporte (por cumplir 72 h)'
+        : 'Pendiente: sin reporte';
+    detalle = p.fNotif ? 'Notificado a la jurisdicción: ' + p.fNotif : '';
+  } else if (pend.fueraIndicador.length) {
+    estado = 'Con rociado (fuera de 72 h)';
+    detalle = 'Rociado: ' + (pend.fueraIndicador[0].fRociado || '—');
+  } else {
+    estado = 'Con actividad registrada';
+    var r = null;
+    (rc || []).forEach(function (x) {
+      if (String(x.folio || '').split(/[,\s]+/).indexOf(buscado) >= 0) r = x;
+    });
+    if (r && r.fecha) detalle = 'Acción: ' + (r.casaCaso || '') +
+      ' · ' + r.fecha;
+    else if (caso.fRociadoPlat) detalle = 'Rociado en plataforma: ' +
+      caso.fRociadoPlat;
+  }
+  return { encontrado: true, folio: buscado, caso: caso,
+    estadoRociado: estado, detalle: detalle };
+}
+/* Aviso de bases viejas: última importación por tipo contra hoy.
+   datos: tipo -> {anios:{anio:{importado}}}; nombres: tipo->etiqueta. */
+function basesViejas(datos, nombres, hoyISO, diasLimite) {
+  hoyISO = hoyISO || fechaHoyLocal();
+  diasLimite = diasLimite == null ? 7 : diasLimite;
+  var viejas = [];
+  Object.keys(datos || {}).forEach(function (tipo) {
+    var ultima = null;
+    Object.keys((datos[tipo] || {}).anios || {}).forEach(function (a) {
+      var imp = datos[tipo].anios[a].importado;
+      if (imp && (!ultima || imp > ultima)) ultima = imp;
+    });
+    if (!ultima) return;
+    var dias = C.diasEntre(ultima.slice(0, 10), hoyISO);
+    if (dias != null && dias > diasLimite)
+      viejas.push({ tipo: tipo, nombre: (nombres || {})[tipo] || tipo,
+        importado: ultima.slice(0, 10), dias: dias });
+  });
+  return viejas.sort(function (a, b) { return b.dias - a.dias; });
+}
+/* Resumen corto del día para WhatsApp, sin datos de pacientes. */
+function textoResumenDia(d) {
+  d = d || {};
+  var lineas = ['Vectores Estatal · resumen del ' + (d.fecha || '')];
+  lineas.push('Casos nuevos en el estado: ' + (d.nuevos || 0) +
+    ' · Confirmados nuevos: ' + (d.confirmados || 0));
+  if (d.detallePadecimiento) lineas.push(d.detallePadecimiento);
+  lineas.push('Pendientes de rociado en mis jurisdicciones: ' +
+    (d.pendientes || 0) + ' (' + (d.vencidos || 0) +
+    ' pasaron 72 h sin reporte)');
+  lineas.push('Insumos por caducar (90 días): ' + (d.caducan || 0));
+  return lineas.join('\n');
+}
+
+/* Ruta del día: pendientes con coordenadas ordenados por cercanía
+   (vecino más cercano desde el pendiente más próximo al centro de
+   la zona). puntos: [{folio, lon, lat, ...}]. */
+function rutaCercania(puntos) {
+  var lista = (puntos || []).filter(function (p) {
+    return p && p.lon != null && p.lat != null;
+  }).slice();
+  if (!lista.length) return { orden: [], totalKm: 0 };
+  var cx = 0, cy = 0;
+  lista.forEach(function (p) { cx += p.lon; cy += p.lat; });
+  cx /= lista.length; cy /= lista.length;
+  var inicio = 0, mejor = Infinity;
+  lista.forEach(function (p, i) {
+    var d = distanciaKm(cx, cy, p.lon, p.lat);
+    if (d < mejor) { mejor = d; inicio = i; }
+  });
+  var restantes = lista.slice();
+  var actual = restantes.splice(inicio, 1)[0];
+  var orden = [Object.assign({}, actual, { tramoKm: 0, acumuladoKm: 0 })];
+  var total = 0;
+  while (restantes.length) {
+    var idx = 0; mejor = Infinity;
+    restantes.forEach(function (p, i) {
+      var d = distanciaKm(actual.lon, actual.lat, p.lon, p.lat);
+      if (d < mejor) { mejor = d; idx = i; }
+    });
+    actual = restantes.splice(idx, 1)[0];
+    total += mejor;
+    orden.push(Object.assign({}, actual,
+      { tramoKm: mejor, acumuladoKm: total }));
+  }
+  return { orden: orden, totalKm: total };
+}
+/* Comparativa simple con flecha: sube/baja/igual y diferencia. */
+function comparativa(actual, anterior) {
+  if (actual == null || anterior == null || isNaN(actual) || isNaN(anterior))
+    return { flecha: '—', diferencia: null, texto: 'sin dato anterior' };
+  var dif = actual - anterior;
+  var flecha = dif > 0 ? '▲' : dif < 0 ? '▼' : '➖';
+  var signo = dif > 0 ? '+' : '';
+  return { flecha: flecha, diferencia: dif,
+    texto: flecha + ' ' + signo + (Math.round(dif * 10) / 10) +
+      ' vs ' + anterior };
+}
+
 C.rendimientoPorSemana = rendimientoPorSemana; C.semanaDeRegistro = semanaDeRegistro;
 C.periodoDeSemana = periodoDeSemana; C.agruparPorPeriodo = agruparPorPeriodo;
 C.lecturaOvitrampas = lecturaOvitrampas;
@@ -5708,6 +5968,10 @@ C.planesNebulizacion = planesNebulizacion; C.operativosNebulizacion = operativos
 C.SEDES_JUR = SEDES_JUR; C.semanaEpidemiologica = semanaEpidemiologica;
 C.anioSemanaEpidemiologica = anioSemanaEpidemiologica;
 C.agruparClimaSemanal = agruparClimaSemanal; C.serieSemanal = serieSemanal;
+C.envolventeConvexa = envolventeConvexa; C.perimetroPlan = perimetroPlan;
+C.generarKML = generarKML; C.buscarFolio = buscarFolio;
+C.basesViejas = basesViejas; C.textoResumenDia = textoResumenDia;
+C.rutaCercania = rutaCercania; C.comparativa = comparativa;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>/* Vectores Estatal — interfaz. Datos locales (IndexedDB), sin servidor. */
@@ -5768,7 +6032,8 @@ var estado = {
     anio: null, anioComparar: null, nombreSupervisor: '', bienvenidaVista: false,
     driveArchivos: {}, driveUltimaSync: null, driveUltimoError: '', rendimientos: null,
     esquemaImportacion: 1, llaveIA: '', modeloIA: 'gemini-3.5-flash-lite',
-    equiposFuncionalesPct: null, syncManana: true,
+    equiposFuncionalesPct: null, syncManana: true, modoCampo: false,
+    planearRuta: false,
     sinaveNotificados: { fecha: '', llaves: [] },
     sinaveResumenNotificado: '',
     sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
@@ -8200,12 +8465,12 @@ function bloqueHotspots() {
   mapaEstado.planesNebulizacion = planes;
   mapaEstado.poligonoRecomendado = planes.length ? planes[0] : null;
   var html = '<h3>Áreas más calientes (riesgo entomológico + epidemiológico)</h3>' +
-    '<p class="t-detalle">Puntaje por manzana: PHMR de la semana ' + (semOvi || '—') +
-    ' + casos recientes a menos de 1 km (graves pesan más). Trabaja primero las de arriba. ' +
+    '<p class="t-detalle">Ordenadas por riesgo: PHMR de la semana ' + (semOvi || '—') +
+    ' y casos recientes a menos de 1 km (graves pesan más). Trabaja primero las de arriba. ' +
     'Las manzanas se dibujan con la capa shapefile que mandaste (MANZANAS24CLAVE): ' +
     'activa «Manzanas (capa shapefile)» y acerca el mapa para ver sus contornos.</p>';
   if (hs.manzanas.length) html += tabla(
-    ['#', 'Manzana', 'Municipio', 'Jur.', 'PHMR', 'Casos cerca', 'Puntaje'],
+    ['#', 'Manzana', 'Municipio', 'Jur.', 'PHMR', 'Casos cerca'],
     hs.manzanas.slice(0, 10).map(function (m, i) {
       return [fmt(i + 1), esc(String(m.clave).slice(-6)), esc(m.municipio), fmt(m.jur),
         fmt(m.phmr), fmt(m.casosCerca) + (m.gravesCerca ? ' (' + fmt(m.gravesCerca) + ' grave)' : ''),
@@ -8279,6 +8544,224 @@ function bloqueCasosHoy() {
       fmt(lista.length) + ' folios.</p>' : '');
 }
 
+/* ---------- v3.8: Inicio de un vistazo + buscar folio + compartir
+   resumen + aviso de bases viejas + modo campo (Ruben, 22/12/2026) --- */
+function resumenSinaveVistazo() {
+  var pend = cambiosPendientesSinave();
+  var ultimo = estado.ajustes.sinaveUltimoResumen;
+  var nuevos = pend.nuevos.length || pend.confirmados.length
+    ? pend.nuevos : (ultimo ? ultimo.nuevos || [] : []);
+  var confirmados = pend.nuevos.length || pend.confirmados.length
+    ? pend.confirmados : (ultimo ? ultimo.confirmados || [] : []);
+  return { resumen: C.resumenCambiosSinave(nuevos, confirmados),
+    fecha: estado.ajustes.sinaveUltimaDescarga ||
+      (ultimo && (ultimo.fechaDescarga || ultimo.fecha)) || '' };
+}
+function avisoBasesViejas() {
+  var viejas = C.basesViejas(estado.datos, NOMBRES_TIPO,
+    C.fechaHoyLocal(), 7);
+  if (!viejas.length) return '';
+  return '<div class="aviso"><b>Bases sin actualizar:</b> ' +
+    viejas.map(function (v) {
+      return esc(v.nombre) + ' (hace ' + fmt(v.dias) + ' días)';
+    }).join(' · ') +
+    '. Sincroniza en Importar antes de decidir con estos datos.</div>';
+}
+function bloqueVistazo() {
+  var v = resumenSinaveVistazo();
+  var pend = pendActual(estado.ajustes.jurs);
+  var alertas = alertasActuales(90);
+  var detalle = [['Dengue', v.resumen.nuevos.porPadecimiento.Dengue.total],
+    ['Zika', v.resumen.nuevos.porPadecimiento.Zika.total],
+    ['ChikV', v.resumen.nuevos.porPadecimiento.Chikungunya.total]]
+    .filter(function (x) { return x[1] > 0; })
+    .map(function (x) { return x[0] + ' ' + fmt(x[1]); }).join(' · ');
+  return '<h3>Hoy de un vistazo' +
+    (v.fecha ? ' <span class="t-detalle">· última descarga SINAVE ' +
+      esc(v.fecha) + '</span>' : '') + '</h3>' +
+    '<div class="rejilla vistazo">' +
+    tarjeta('Casos nuevos · estado', fmt(v.resumen.nuevos.total),
+      detalle || 'sin movimiento en la última descarga') +
+    tarjeta('Confirmados nuevos · estado',
+      fmt(v.resumen.confirmados.total), 'diagnóstico final confirmado') +
+    tarjeta('Pendientes de rociado', fmt(pend.pendientes.length),
+      fmt(pend.vencidos.length) + ' pasaron 72 h sin reporte · tus jurisdicciones') +
+    tarjeta('Insumos por caducar', fmt(alertas.length),
+      'en los próximos 90 días') +
+    '</div>' + avisoBasesViejas() +
+    '<div class="acciones-vistazo">' +
+    '<button class="btn" id="compartir-resumen">Compartir resumen del día</button>' +
+    '<button class="btn-mini btn-campo" id="modo-campo">' +
+    (estado.ajustes.modoCampo ? 'Salir del modo campo' : 'Modo campo') +
+    '</button></div>' +
+    '<div class="formulario buscar-folio">' +
+    '<label>Buscar folio (VEC_ID)<span class="fila-buscar">' +
+    '<input id="buscar-folio" inputmode="numeric" ' +
+    'placeholder="Ej. 2120586">' +
+    '<button class="btn" id="buscar-folio-btn">Buscar</button></span></label>' +
+    '<div id="buscar-folio-resultado"></div></div>';
+}
+function textoResumenCompartir() {
+  var v = resumenSinaveVistazo();
+  var pend = pendActual(estado.ajustes.jurs);
+  var detalle = ['Dengue', 'Zika', 'Chikungunya'].map(function (pad) {
+    var n = v.resumen.nuevos.porPadecimiento[pad].total;
+    var c = v.resumen.confirmados.porPadecimiento[pad].total;
+    return (n || c) ? pad + ': ' + n + ' nuevos · ' + c + ' confirmados'
+      : null;
+  }).filter(Boolean).join(' · ');
+  return C.textoResumenDia({ fecha: C.fechaHoyLocal(),
+    nuevos: v.resumen.nuevos.total,
+    confirmados: v.resumen.confirmados.total,
+    detallePadecimiento: detalle,
+    pendientes: pend.pendientes.length, vencidos: pend.vencidos.length,
+    caducan: alertasActuales(90).length });
+}
+function compartirResumenDia() {
+  var texto = textoResumenCompartir();
+  if (window.TableroNative && window.TableroNative.compartirTexto) {
+    window.TableroNative.compartirTexto(texto);
+    return;
+  }
+  if (navigator.share) {
+    navigator.share({ title: 'Vectores Estatal', text: texto })
+      .catch(function () { /* cancelado por el usuario */ });
+    return;
+  }
+  var url = 'https://wa.me/?text=' + encodeURIComponent(texto);
+  if (window.TableroNative && window.TableroNative.abrirEnlace)
+    window.TableroNative.abrirEnlace(url);
+  else window.open(url, '_blank', 'noopener');
+}
+function buscarFolioUI() {
+  var inp = $('#buscar-folio'), salida = $('#buscar-folio-resultado');
+  if (!inp || !salida) return;
+  var folio = inp.value.trim();
+  if (!folio) { salida.innerHTML = '<p class="t-detalle">Escribe el folio VEC_ID.</p>'; return; }
+  var casos = [], rc = [];
+  aniosDisponibles().forEach(function (a) {
+    casos = casos.concat(C.casosParaPendientes(regs('dengue', a),
+      regs('sinaveDengue', a)), regs('zika', a), regs('chikungunya', a));
+    rc = rc.concat(regs('rc', a));
+  });
+  var r = C.buscarFolio(folio, casos, rc, C.fechaHoyLocal());
+  if (!r || !r.encontrado) {
+    salida.innerHTML = '<p class="alerta">Folio <b>' + esc(folio) +
+      '</b> no está en las bases guardadas. Revisa el número o sincroniza.</p>';
+    return;
+  }
+  var c = r.caso;
+  salida.innerHTML = '<div class="tarjeta resultado-folio">' +
+    '<div class="t-titulo">Folio ' + esc(r.folio) + ' · ' +
+    esc(c.padecimiento || 'Dengue') + '</div>' +
+    '<p><b>' + esc(r.estadoRociado) + '</b>' +
+    (r.detalle ? '<br><span class="t-detalle">' + esc(r.detalle) +
+      '</span>' : '') + '</p>' +
+    '<p class="t-detalle">Jurisdicción ' + fmt(c.jur) + ' · ' +
+    esc(c.municipio || '—') + (c.colonia ? ' · Col. ' + esc(c.colonia) : '') +
+    '<br>Semana ' + fmt(c.sem) + ' · ' +
+    esc(c.diagProbable || c.diagFinal || 'sin diagnóstico') +
+    (c.diagFinal ? '<br>Diagnóstico final: ' + esc(c.diagFinal) : '') +
+    '</p></div>';
+}
+function aplicarModoCampo() {
+  document.body.classList.toggle('campo', !!estado.ajustes.modoCampo);
+}
+
+/* Comparativa con ayer / semana pasada (v3.8): casos notificados
+   del último día con datos contra el día anterior, y PHMR de la
+   última semana contra la anterior. */
+function bloqueComparativa() {
+  var casos = C.filtrar(casosSinaveTodos(), jursActivas());
+  var porFecha = {};
+  casos.forEach(function (c) {
+    var f = c.fNotif || c.fCaptura;
+    if (f) porFecha[f] = (porFecha[f] || 0) + 1;
+  });
+  var fechas = Object.keys(porFecha).sort();
+  var ultima = fechas[fechas.length - 1];
+  var casosHtml = '<span class="t-detalle">sin datos</span>';
+  if (ultima) {
+    var d = new Date(ultima + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    var ayer = C.fechaHoyLocal(d);
+    var comp = C.comparativa(porFecha[ultima], porFecha[ayer] || 0);
+    casosHtml = '<b>' + fmt(porFecha[ultima]) + '</b> el ' +
+      esc(ultima) + ' · <b>' + esc(comp.texto) + '</b> de ayer (' +
+      esc(ayer) + ')';
+  }
+  var semOvi = datasetAnio('ovitrampas').maxSemana;
+  var phmrHtml = '<span class="t-detalle">sin ovitrampas</span>';
+  if (semOvi && regs('ovitrampas').length) {
+    var actual = C.phmrResumen(regs('ovitrampas'), semOvi,
+      jursActivas(), POLIGONOS).phmr;
+    var anterior = semOvi > 1 ? C.phmrResumen(regs('ovitrampas'),
+      semOvi - 1, jursActivas(), POLIGONOS).phmr : null;
+    var compP = C.comparativa(
+      actual == null ? null : Math.round(actual * 10) / 10,
+      anterior == null ? null : Math.round(anterior * 10) / 10);
+    phmrHtml = '<b>' + fmt(actual, 1) + '</b> semana ' + fmt(semOvi) +
+      ' · <b>' + esc(compP.texto) + '</b> de la semana pasada';
+  }
+  return '<div class="rejilla comparativa">' +
+    tarjeta('Casos notificados · vs ayer', '', casosHtml) +
+    tarjeta('PHMR · vs semana pasada', '', phmrHtml) + '</div>';
+}
+/* Ruta del día (v3.8): pendientes sin rociado ordenados por
+   cercanía, solo si Ruben activa planearla. */
+function bloqueRutaDia() {
+  var pend = pendActual(estado.ajustes.jurs);
+  var coord = {};
+  regs('casosGeo').forEach(function (c) { coord[c.folio] = c; });
+  var conCoord = pend.pendientes.filter(function (p) {
+    var c = coord[p.folio];
+    return c && c.lon != null;
+  }).map(function (p) {
+    var c = coord[p.folio];
+    return Object.assign({}, p, { lon: c.lon, lat: c.lat });
+  });
+  var sinCoord = pend.pendientes.length - conCoord.length;
+  var html = '<div class="tarjeta ruta-dia">' +
+    '<label class="interruptor"><input type="checkbox" ' +
+    'id="planear-ruta"' + (estado.ajustes.planearRuta ? ' checked' : '') +
+    '> <b>Planear ruta del día</b> <span class="t-detalle">' +
+    'pendientes sin rociado ordenados por cercanía (' +
+    fmt(conCoord.length) + ' con ubicación' +
+    (sinCoord ? ', ' + fmt(sinCoord) + ' sin coordenadas' : '') +
+    ')</span></label>';
+  if (!estado.ajustes.planearRuta) return html + '</div>';
+  if (!conCoord.length)
+    return html + '<p class="t-detalle">No hay pendientes con ' +
+      'coordenadas para armar la ruta.</p></div>';
+  var ruta = C.rutaCercania(conCoord);
+  html += '<p class="t-detalle">Orden sugerido por cercanía · ' +
+    'recorrido aprox. <b>' + fmt(ruta.totalKm, 1) + ' km</b> entre ' +
+    'puntos (línea recta).</p>' +
+    tabla(['Orden', 'Folio', 'Colonia', 'Municipio', 'Estado', 'Tramo'],
+      ruta.orden.map(function (p, i) {
+        return [fmt(i + 1), esc(p.folio), esc(p.colonia || '—'),
+          esc(p.municipio || '—'),
+          p.estado === 'vencido' ? '<b class="rojo">vencido 72 h</b>'
+            : p.estado === 'porVencer' ? 'por vencer' : 'en tiempo',
+          i === 0 ? 'inicio' : fmt(p.tramoKm, 1) + ' km'];
+      }));
+  var paradas = ruta.orden.slice(0, 10);
+  var destino = paradas[paradas.length - 1];
+  var intermedias = paradas.slice(0, -1).map(function (p) {
+    return p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
+  }).join('|');
+  var url = 'https://www.google.com/maps/dir/?api=1&destination=' +
+    destino.lat.toFixed(6) + ',' + destino.lon.toFixed(6) +
+    (intermedias ? '&waypoints=' + encodeURIComponent(intermedias) : '') +
+    '&travelmode=driving';
+  html += '<p><button class="btn" id="abrir-ruta-maps" data-url="' +
+    esc(url) + '">Abrir ruta en Google Maps</button>' +
+    (ruta.orden.length > 10
+      ? ' <span class="t-detalle">Maps lleva las primeras 10 paradas; ' +
+        'el resto sigue en la lista.</span>' : '') + '</p></div>';
+  return html;
+}
+
 function secInicio() {
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
@@ -8295,7 +8778,9 @@ function secInicio() {
   var saludo = estado.ajustes.nombreSupervisor
     ? '<p class="saludo">Hola, <b>' + esc(estado.ajustes.nombreSupervisor) + '</b>. ' +
       'Esto es lo que va de ' + anioActivo() + ' en tus jurisdicciones.</p>' : '';
-  var html = '<h2>Inicio</h2>' + saludo + '<div class="rejilla">' +
+  var html = '<h2>Inicio</h2>' + saludo + bloqueVistazo() +
+    bloqueComparativa() + bloqueRutaDia() +
+    '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
     tarjeta('Casos del año', fmt(dengue.length), 'Semana ' + (sem || '—') + ': ' + fmt(casosSem) + ' casos') +
     tarjeta('Hectáreas trabajadas', fmt(haT), 'de ' + fmt(haP) + ' programadas (' + fmt(pct(haT, haP), 1) + ' %)') +
     tarjeta('Casas intervenidas (neb.)', fmt(C.suma(neb, 'casas')),
@@ -8538,6 +9023,11 @@ function controlesMapa() {
     '<label><input type="checkbox" id="capa-poligono"' + (mapaEstado.poligono ? ' checked' : '') + '> Nebulización recomendada por manzanas (65 ha/nebulizador)</label>' +
     '<label><input type="checkbox" id="capa-base"' + (mapaEstado.baseCalles ? ' checked' : '') +
     '> Mapa base de calles (en línea)</label>' +
+    '<p style="margin:0;display:flex;gap:8px;flex-wrap:wrap">' +
+    '<button class="btn-mini" id="descargar-kml">⬇ Descargar KML (Earth/QGIS)</button>' +
+    '<button class="btn-mini btn-campo" id="modo-campo">' +
+    (estado.ajustes.modoCampo ? 'Salir del modo campo' : 'Modo campo') +
+    '</button></p>' +
     '<p style="margin:0"><button class="btn-mini" id="enlace-google-maps" ' +
     'data-url="https://www.google.com/maps/@25.68,-100.31,10z">' +
     'Abrir esta zona en Google Maps ↗</button></p>' +
@@ -8553,6 +9043,7 @@ function controlesMapa() {
     '<span><i style="background:rgba(211,47,47,.28);border:1.5px solid rgba(183,28,28,.75)"></i>pendiente RC &gt;72 h</span>' +
     '<span><i style="background:transparent;border:2px solid #2e7d32"></i>casa rociada</span>' +
     '<span><i style="background:rgba(106,27,154,.25);border:1.5px solid #6a1b9a"></i>manzanas a nebulizar</span>' +
+    '<span><i style="background:transparent;border:3px solid #6a1b9a;border-radius:2px"></i>perímetro de cada zona (tocable)</span>' +
     '<span><i style="background:transparent;border:1px solid #607d8b"></i>manzana (shapefile)</span></div></div>';
 }
 /* Mapa base de calles opcional: tiles de OpenStreetMap (uso público
@@ -8849,6 +9340,7 @@ function dibujarMapa() {
     });
     info.push('Anillo verde: casa del caso rociada.');
   }
+  var coloresZona = ['#6a1b9a', '#ad1457', '#1565c0', '#2e7d32', '#ef6c00'];
   if (!mapaEstado.soloCalor && mapaEstado.poligono &&
       mapaEstado.planesNebulizacion && mapaEstado.planesNebulizacion.length) {
     mapaEstado.planesNebulizacion.forEach(function (pl) {
@@ -8861,6 +9353,20 @@ function dibujarMapa() {
         ctx.strokeStyle = 'rgba(106,27,154,0.75)'; ctx.lineWidth = 0.9;
         ctx.stroke();
       });
+      /* v3.8: perímetro de la zona para delimitar jornadas seguidas. */
+      var perimetro = C.perimetroPlan(pl);
+      pl._perimetro = perimetro;
+      if (perimetro.length > 2) {
+        ctx.beginPath();
+        perimetro.forEach(function (pt, i) {
+          if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
+          else ctx.lineTo(X(pt[0]), Y(pt[1]));
+        });
+        ctx.closePath();
+        ctx.strokeStyle = coloresZona[(pl.orden - 1) % coloresZona.length];
+        ctx.lineWidth = 3; ctx.setLineDash([8, 5]); ctx.stroke();
+        ctx.setLineDash([]);
+      }
       var hx = X(pl.centro.lon), hy = Y(pl.centro.lat);
       if (hx >= -20 && hx <= w + 20 && hy >= -20 && hy <= h + 20) {
         ctx.beginPath(); ctx.arc(hx, hy, 11, 0, 7);
@@ -8947,6 +9453,163 @@ function detalleManzanaNebulizar(lon, lat) {
   }
   return null;
 }
+/* v3.8: información al tocar el perímetro de una zona recomendada. */
+function detalleZonaRecomendada(lon, lat) {
+  var planes = mapaEstado.planesNebulizacion || [];
+  for (var i = 0; i < planes.length; i++) {
+    var pl = planes[i];
+    var perimetro = pl._perimetro || C.perimetroPlan(pl);
+    if (!perimetro || perimetro.length < 3) continue;
+    if (!puntoEnPoligono(lon, lat, perimetro)) continue;
+    var hs = pl.hotspot || {};
+    return '<div class="t-titulo">Zona recomendada · jornada ' +
+      fmt(pl.orden) + ' de nebulización</div><div>' +
+      'Municipio: <b>' + esc(hs.municipio || mapaEstado.municipio || '—') +
+      '</b> · Jurisdicción: <b>' + fmt(hs.jur) + '</b>' +
+      (hs.colonia ? '<br>Colonia del hotspot: <b>' + esc(hs.colonia) +
+        '</b>' : '') +
+      '<br>Manzanas: <b>' + fmt(pl.nManzanas) + '</b> · Área: <b>' +
+      fmt(pl.areaHa, 1) + ' ha</b> de ' + fmt(pl.areaObjetivoHa) +
+      ' ha por nebulizador' + (pl.completa ? '' : ' (no completa)') +
+      '<br>PHMR del hotspot: <b>' + fmt(hs.phmr, 1) + '</b> · Casos cerca: ' +
+      fmt(hs.casosCerca) + '</div>';
+  }
+  return null;
+}
+/* v3.8: descargar lo visible del mapa en KML (Google Earth/QGIS),
+   respetando capas activas, municipio y jurisdicciones. */
+function descargarKMLMapa() {
+  var jurs = jursActivas();
+  var capas = [];
+  var coloresKml = ['ff9a1b6a', 'ff5714ad', 'ffc06515', 'ff327d2e',
+    'ff006cef'];
+  if (mapaEstado.poligono && mapaEstado.planesNebulizacion.length) {
+    var perimetros = [], manzanasKml = [];
+    mapaEstado.planesNebulizacion.forEach(function (pl) {
+      if (!enMunicipioMapa(pl.hotspot && pl.hotspot.municipio,
+          pl.centro.lon, pl.centro.lat)) return;
+      var perimetro = pl._perimetro || C.perimetroPlan(pl);
+      if (perimetro.length > 2) perimetros.push({
+        nombre: 'Zona jornada ' + pl.orden + ' · ' +
+          (pl.hotspot.municipio || ''),
+        descripcion: 'Área ' + fmt(pl.areaHa, 1) + ' ha · ' +
+          fmt(pl.nManzanas) + ' manzanas · PHMR hotspot ' +
+          fmt(pl.hotspot.phmr, 1) + ' · Jurisdicción ' + pl.hotspot.jur,
+        tipo: 'poligono', puntos: perimetro,
+        color: coloresKml[(pl.orden - 1) % coloresKml.length] });
+      pl.manzanas.forEach(function (m) {
+        if (!enMunicipioMapa(null, m.centro[0], m.centro[1])) return;
+        manzanasKml.push({ nombre: 'Manzana ' +
+            String(m.clave).slice(-6) + ' · jornada ' + pl.orden,
+          descripcion: 'Área ' + fmt(m.areaHa, 2) + ' ha · clave ' +
+            m.clave,
+          tipo: 'poligono', puntos: m.puntos,
+          color: coloresKml[(pl.orden - 1) % coloresKml.length] });
+      });
+    });
+    capas.push({ nombre: 'Perímetros de zonas recomendadas',
+      placemarks: perimetros });
+    capas.push({ nombre: 'Manzanas a nebulizar', placemarks: manzanasKml });
+  }
+  if (mapaEstado.calor && regs('ovitrampas').length) {
+    var manzanasCalor = C.phmrPorManzana(regs('ovitrampas'),
+      mapaEstado.semanaOvi, jurs, POLIGONOS)
+      .filter(function (m) {
+        return m.lon != null && enMunicipioMapa(m.municipio, m.lon, m.lat);
+      });
+    capas.push({ nombre: 'Calor ovitrampas PHMR semana ' +
+        mapaEstado.semanaOvi,
+      placemarks: manzanasCalor.map(function (m) {
+        return { nombre: 'PHMR ' + fmt(m.phmr, 1) + ' · ' +
+            (m.municipio || ''),
+          descripcion: 'Manzana ' + String(m.manzana || '').slice(-6) +
+            ' · Jurisdicción ' + (m.jur || '—'),
+          tipo: 'punto', puntos: [[m.lon, m.lat]],
+          color: m.phmr >= 100 ? 'ff2f2fd3' : m.phmr >= 50
+            ? 'ff006cef' : m.phmr >= 25 ? 'ff25a9f9' : 'ff423cb7' };
+      }) });
+  }
+  if (mapaEstado.casos && !mapaEstado.soloCalor) {
+    var diagPorFolio = {}, municipioPorFolio = {}, coloniaPorFolio = {};
+    regs('dengue').forEach(function (c) {
+      diagPorFolio[c.folio] = c.diagProbable;
+      municipioPorFolio[c.folio] = c.municipio;
+      coloniaPorFolio[c.folio] = c.colonia;
+    });
+    capas.push({ nombre: 'Casos georreferenciados',
+      placemarks: C.filtrar(regs('casosGeo'), jurs)
+        .filter(function (c) {
+          return c.lon != null &&
+            enMunicipioMapa(municipioPorFolio[c.folio], c.lon, c.lat);
+        }).map(function (c) {
+          return { nombre: 'Folio ' + c.folio,
+            descripcion: (diagPorFolio[c.folio] || c.diag || '') +
+              ' · ' + (municipioPorFolio[c.folio] || '') +
+              (coloniaPorFolio[c.folio]
+                ? ' · Col. ' + coloniaPorFolio[c.folio] : ''),
+            tipo: 'punto', puntos: [[c.lon, c.lat]],
+            color: 'ff1c1cb7' };
+        }) });
+  }
+  var pend = pendActual(jurs);
+  if (pend.vencidos.length && !mapaEstado.soloCalor) {
+    var coord = {};
+    regs('casosGeo').forEach(function (c) { coord[c.folio] = c; });
+    capas.push({ nombre: 'Pendientes RC vencidos 72 h',
+      placemarks: pend.vencidos.filter(function (p) {
+        var c = coord[p.folio];
+        return c && c.lon != null &&
+          enMunicipioMapa(p.municipio, c.lon, c.lat);
+      }).map(function (p) {
+        var c = coord[p.folio];
+        return { nombre: 'Pendiente folio ' + p.folio,
+          descripcion: (p.municipio || '') +
+            (p.colonia ? ' · Col. ' + p.colonia : '') +
+            ' · notificado ' + (p.fNotif || '—'),
+          tipo: 'punto', puntos: [[c.lon, c.lat]], color: 'ff2f2fd3' };
+      }) });
+  }
+  if (mapaEstado.rociado && !mapaEstado.soloCalor) {
+    var coordR = {};
+    regs('casosGeo').forEach(function (c) { coordR[c.folio] = c; });
+    var puntosRociado = [];
+    C.filtrar(regs('rc'), jurs).forEach(function (r) {
+      if (!/TRABAJADA/.test(C.norm(r.casaCaso))) return;
+      String(r.folio || '').split(/[,\s]+/).forEach(function (f) {
+        var c = coordR[f];
+        if (c && c.lon != null &&
+            enMunicipioMapa(r.municipio, c.lon, c.lat))
+          puntosRociado.push({ nombre: 'Casa rociada folio ' + f,
+            descripcion: (r.municipio || '') + ' · ' + (r.fecha || ''),
+            tipo: 'punto', puntos: [[c.lon, c.lat]],
+            color: 'ff327d2e' });
+      });
+    });
+    capas.push({ nombre: 'Rociado realizado', placemarks: puntosRociado });
+  }
+  var total = capas.reduce(function (a, c) {
+    return a + c.placemarks.length; }, 0);
+  if (!total) {
+    alert('No hay capas visibles para exportar. Activa alguna capa del mapa.');
+    return;
+  }
+  var kml = C.generarKML(capas, 'Vectores Estatal · mapa ' +
+    C.fechaHoyLocal());
+  var nombre = 'vectores-mapa-' + C.fechaHoyLocal() + '.kml';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    var b64 = btoa(unescape(encodeURIComponent(kml)));
+    alert(window.TableroNative.guardarArchivo(b64, nombre,
+      'application/vnd.google-earth.kml+xml'));
+    return;
+  }
+  var blob = new Blob([kml],
+    { type: 'application/vnd.google-earth.kml+xml' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+
 function enlazarMapa(canvas) {
   if (canvas._enlazado) return;
   canvas._enlazado = true;
@@ -8958,7 +9621,8 @@ function enlazarMapa(canvas) {
     var rect = canvas.getBoundingClientRect();
     var lon = proj.cx + (e.clientX - rect.left - rect.width / 2) / proj.escala;
     var lat = proj.cy - (e.clientY - rect.top - rect.height / 2) / proj.escala;
-    var html = detalleManzanaNebulizar(lon, lat);
+    var html = detalleZonaRecomendada(lon, lat) ||
+      detalleManzanaNebulizar(lon, lat);
     var el = $('#mapa-detalle');
     if (el && html) { el.innerHTML = html; el.style.display = ''; }
   });
@@ -9760,12 +10424,34 @@ function secInsumos() {
   var existencias = C.filtrar(existenciasActuales(), jurs);
   var resumen = C.resumenExistencias(existenciasActuales(), jurs,
     estado.ajustes.equivalencias, datasets);
-  var html = '<h2>Insumos y caducidades</h2>';
+  var html = '<h2>Insumos</h2>' +
+    '<p class="t-detalle">Lo importante primero: qué hay, cuánto ' +
+    'alcanza y qué caduca pronto. El detalle por lote y folio está ' +
+    'abajo, desplegable.</p>';
+  /* v3.8: resumen amigable para el usuario final. */
+  var caducan90 = alertasActuales(90);
+  var comparablesIni = resumen.filter(function (g) {
+    return g.semanasRestantes != null;
+  }).sort(function (a, b) { return a.semanasRestantes - b.semanasRestantes; });
+  html += '<div class="rejilla vistazo">' +
+    tarjeta('Productos en existencia', fmt(resumen.length),
+      jurs ? 'en tus jurisdicciones' : 'en todo el estado') +
+    tarjeta('Caducan en 90 días', fmt(caducan90.length),
+      caducan90.length ? 'úsalos primero o programa su baja'
+        : 'nada por caducar pronto') +
+    tarjeta('Se acaba primero',
+      comparablesIni.length ? esc(comparablesIni[0].producto) : '—',
+      comparablesIni.length
+        ? 'alcanza para ' + fmtDec(comparablesIni[0].semanasRestantes, 1) +
+          ' semanas' : 'sin estimación de consumo') +
+    '</div>';
 
   /* --- existencia actual: presentaciones como cifra principal --- */
-  html += '<h3>Existencia actual' + (jurs ? ' (jurisdicciones ' + jurs.join(' y ') + ')' : ' (todo el estado)') + '</h3>';
+  html += '<h3>¿Qué hay y cuánto alcanza?' +
+    (jurs ? ' <span class="t-detalle">jurisdicciones ' + jurs.join(' y ') +
+      '</span>' : ' <span class="t-detalle">todo el estado</span>') + '</h3>';
   if (resumen.length) {
-    html += tabla(['Producto', 'Existencia', 'Alcanza para'],
+    html += '<div class="rejilla insumos-tarjetas">' +
       resumen.map(function (g) {
         var desglose = '';
         if (!jurs) {
@@ -9792,12 +10478,15 @@ function secInsumos() {
           ? '<br><span class="t-detalle">≈ ' +
             fmtDec(g.equivalente, g.equivalente < 10 ? 2 : 0) + ' ' +
             esc(g.unidadBase) + '</span>' : '';
-        return ['<b>' + esc(g.producto) + '</b><br><span class="t-detalle">' +
-            esc(g.presentacion) + '</span>',
+        return '<div class="tarjeta insumo-tarjeta">' +
+          '<div class="t-titulo">' + esc(g.producto) + '</div>' +
+          '<div class="t-detalle">' + esc(g.presentacion) + '</div>' +
+          '<div class="t-valor insumo-valor">' +
           fmtExistencia(g.existencia, g.presentacion, null, null) +
-            equivalencia + desglose,
-          alcanza];
-      })) +
+          '</div>' + equivalencia + desglose +
+          '<p class="insumo-alcanza">Alcanza para: ' + alcanza +
+          '</p></div>';
+      }).join('') + '</div>' +
       '<p class="t-detalle">Existencia en presentaciones, tal como viene ' +
       'en tu archivo (1 = presentación completa), con su equivalente en ' +
       'litros/kg. «Alcanza para» usa el ritmo de consumo de las últimas ' +
@@ -9808,7 +10497,8 @@ function secInsumos() {
       .sort(function (a, b) {
         return (a.caducidad || '9999') < (b.caducidad || '9999') ? -1 : 1;
       });
-    html += '<h3>Detalle por jurisdicción, lote y folio</h3>' +
+    html += '<details class="desplegable"><summary>Detalle por ' +
+      'jurisdicción, lote y folio</summary>' +
       tabla(['Jur.', 'Producto', 'Existencia', 'Lote', 'Folio', 'Caducidad'],
         detalle.map(function (r) {
           var eq = C.equivalenciaPresentacion(r.presentacion, estado.ajustes.equivalencias);
@@ -9828,7 +10518,8 @@ function secInsumos() {
       if (r.presentacion && presentaciones.indexOf(r.presentacion) < 0)
         presentaciones.push(r.presentacion);
     });
-    html += '<h3>Equivalencias por presentación</h3>' +
+    html += '</details><details class="desplegable"><summary>' +
+      'Equivalencias por presentación</summary>' +
       '<p class="t-detalle">Cuánto trae 1 presentación completa. Ajústalas si alguna no coincide.</p>' +
       '<div class="formulario">' + presentaciones.map(function (pres, i) {
         var eq = C.equivalenciaPresentacion(pres, estado.ajustes.equivalencias) || {};
@@ -9839,7 +10530,7 @@ function secInsumos() {
           '<input id="eq-unidad-' + i + '" value="' + esc(eq.unidad || 'L') +
           '" style="max-width:80px"></span></label>';
       }).join('') +
-      '<button class="btn" id="guardar-equivalencias">Guardar equivalencias</button></div>';
+      '<button class="btn" id="guardar-equivalencias">Guardar equivalencias</button></div></details>';
   } else {
     html += '<div class="aviso"><b>Falta la base de existencias.</b> No está en la ' +
       'carpeta de Drive sincronizada. Sube a la carpeta el archivo de existencias ' +
@@ -9854,7 +10545,8 @@ function secInsumos() {
   var gastoFiltrado = filtroInsecticida.insumos
     ? gasto.filter(function (g) {
         return g.insecticida === filtroInsecticida.insumos; }) : gasto;
-  html += '<h3>Gasto por insecticida (año, tus jurisdicciones)</h3>' +
+  html += '<details class="desplegable"><summary>Gasto por insecticida ' +
+    '(año, tus jurisdicciones)</summary>' +
     selectorInsecticida('insumos',
       gasto.map(function (g) { return { insecticida: g.insecticida }; })) +
     '<p class="t-detalle">Toca un insecticida para desplegar los folios ' +
@@ -9878,7 +10570,8 @@ function secInsumos() {
         '</details>';
     }).join('') : '<p>Importa las bases para ver el gasto.</p>') +
     '<p class="t-detalle">Unidades según cada base (nebulización y larvario en su unidad de descarga; RC/RI en gramos).</p>' +
-    '<h3>Existencias capturadas a mano</h3>' +
+    '</details><details class="desplegable"><summary>Existencias ' +
+    'capturadas a mano</summary>' +
     (estado.existencias.length ? tabla(['Insecticida', 'Presentación', 'Lote', 'Folio', 'Cantidad', 'Caducidad', ''],
       estado.existencias.map(function (e, i) {
         var dias = C.diasEntre(hoy, e.caducidad);
@@ -9896,7 +10589,8 @@ function secInsumos() {
     '<label>Unidad<input id="ex-unidad" placeholder="litros / kg / piezas"></label>' +
     '<label>Fecha de caducidad<input id="ex-caducidad" type="date"></label>' +
     '<button class="btn" id="ex-guardar">Guardar existencia</button></div>' +
-    '<h3>Semáforo de caducidades</h3>' +
+    '</details><details class="desplegable"><summary>Semáforo de ' +
+    'caducidades por lote</summary>' +
     '<div class="leyenda">' +
     '<span><i style="background:#2e7d32"></i>verde: más de 1 año</span>' +
     '<span><i style="background:#f9a825"></i>amarillo: 6 a 12 meses</span>' +
@@ -9929,7 +10623,7 @@ function secInsumos() {
           esc(a.insecticida) +
             (a.presentacion
               ? '<br><span class="t-detalle">' + esc(a.presentacion) + '</span>' : '')] };
-      })) : '<p>Sin lotes con caducidad (los lotes históricos dados de baja y las existencias en cero no cuentan).</p>');
+      })) : '<p>Sin lotes con caducidad (los lotes históricos dados de baja y las existencias en cero no cuentan).</p>') + '</details>';
   return html;
 }
 
@@ -10368,6 +11062,11 @@ function controlesMapaPHMR() {
     '> Sectores (capa shapefile)</label>' +
     '<label><input type="checkbox" id="capa-base"' + (mapaEstado.baseCalles ? ' checked' : '') +
     '> Mapa base de calles tipo Google Maps (en línea)</label>' +
+    '<p style="margin:0;display:flex;gap:8px;flex-wrap:wrap">' +
+    '<button class="btn-mini" id="descargar-kml">⬇ Descargar KML (Earth/QGIS)</button>' +
+    '<button class="btn-mini btn-campo" id="modo-campo">' +
+    (estado.ajustes.modoCampo ? 'Salir del modo campo' : 'Modo campo') +
+    '</button></p>' +
     '<p style="margin:0"><button class="btn-mini" id="enlace-google-maps" ' +
     'data-url="https://www.google.com/maps/@25.68,-100.31,10z">' +
     'Abrir esta zona en Google Maps ↗</button></p>' +
@@ -11228,6 +11927,33 @@ function enlazarNav() {
   };
 }
 function enlazar() {
+  aplicarModoCampo();
+  var btnCompartir = $('#compartir-resumen');
+  if (btnCompartir) btnCompartir.onclick = compartirResumenDia;
+  var btnCampo = $('#modo-campo');
+  if (btnCampo) btnCampo.onclick = function () {
+    estado.ajustes.modoCampo = !estado.ajustes.modoCampo;
+    guardarAjustes(); render();
+  };
+  var btnBuscar = $('#buscar-folio-btn');
+  if (btnBuscar) btnBuscar.onclick = buscarFolioUI;
+  var inpBuscar = $('#buscar-folio');
+  if (inpBuscar) inpBuscar.onkeydown = function (e) {
+    if (e.key === 'Enter') buscarFolioUI();
+  };
+  var btnKml = $('#descargar-kml');
+  if (btnKml) btnKml.onclick = descargarKMLMapa;
+  var chkRuta = $('#planear-ruta');
+  if (chkRuta) chkRuta.onchange = function () {
+    estado.ajustes.planearRuta = chkRuta.checked;
+    guardarAjustes(); render();
+  };
+  var btnRuta = $('#abrir-ruta-maps');
+  if (btnRuta) btnRuta.onclick = function () {
+    if (window.TableroNative && window.TableroNative.abrirEnlace)
+      window.TableroNative.abrirEnlace(btnRuta.dataset.url);
+    else window.open(btnRuta.dataset.url, '_blank', 'noopener');
+  };
   $$('[data-ir]').forEach(function (b) {
     b.onclick = function () { estado.seccion = b.dataset.ir; render(); };
   });
