@@ -3889,8 +3889,9 @@ function procDengue(libro) {
    LISTA BLANCA estricta: solo se leen las columnas operativas de abajo
    por índice; nombres, CURP, RFC, teléfonos, domicilios y coordenadas
    del paciente nunca entran a memoria de registros ni se guardan.
-   folio = VEC_ID (llave contra RC/plataforma); folioSinave = FOL_ID
-   (folio que se muestra/notifica, como en resumen_sinave.py). */
+   folio = VEC_ID: es EL folio que se muestra/notifica (precisión
+   de Ruben 22/12/2026) y la llave contra RC/plataforma.
+   folioSinave = FOL_ID solo interno, nunca se muestra. */
 var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_JUR_RES',
   'DES_JUR_RES','DES_MPO_RES','IDE_COL','DES_DIAG_PROBABLE',
   'DES_DIAG_FINAL','FEC_INI_SIGNOS_SINT','FEC_NOTIF_JUR','FEC_CAPTURA',
@@ -4626,7 +4627,7 @@ function casosNotificadosDia(casos, jurs, hoyISO) {
   function ordenar(a, b) {
     return String(a.padecimiento || 'Dengue').localeCompare(String(b.padecimiento || 'Dengue')) ||
       (a.jur || 0) - (b.jur || 0) ||
-      String(a.folioSinave || a.folio).localeCompare(String(b.folioSinave || b.folio));
+      String(a.folio).localeCompare(String(b.folio));
   }
   return { fecha: hoyISO, hoy: hoy.sort(ordenar),
     ultimaFecha: ultimaFecha, ultimos: ultimos.sort(ordenar) };
@@ -5362,7 +5363,7 @@ function textoNotificacionCasos(casos) {
   });
   var lineas = lista.slice(0, 12).map(function (c) {
     return '• ' + (c.padecimiento || 'Dengue') + ' · Folio ' +
-      (c.folioSinave || c.folio) + ' · Jur. ' + (c.jur || '—') +
+      c.folio + ' · Jur. ' + (c.jur || '—') +
       (c.colonia ? ' · ' + c.colonia : (c.municipio ? ' · ' + c.municipio : ''));
   });
   if (lista.length > 12)
@@ -7975,7 +7976,7 @@ function bloqueCasosHoy() {
   return '<h3>' + esc(titulo) + '</h3>' +
     tabla(['Padecimiento', 'Folio', 'Jur.', 'Sem.', 'Diagnóstico probable', 'Colonia', 'Rociado'],
       lista.slice(0, 30).map(function (c) {
-        return [esc(c.padecimiento || 'Dengue'), esc(c.folioSinave || c.folio),
+        return [esc(c.padecimiento || 'Dengue'), esc(c.folio),
           fmt(c.jur), fmt(c.sem),
           esc(c.diagProbable || c.diagFinal || ''), esc(c.colonia || c.municipio || ''),
           (c.padecimiento && c.padecimiento !== 'Dengue') ? '—'
@@ -9022,7 +9023,7 @@ function secSinave() {
         'Diagnóstico probable', 'Diagnóstico final', 'Síntomas',
         'Notificación', 'Rociado'],
       lista.slice(0, 100).map(function (c) {
-        return [esc(c.folioSinave || c.folio), fmt(c.jur),
+        return [esc(c.folio), fmt(c.jur),
           esc(c.municipio || '—'), esc(c.colonia || '—'), fmt(c.sem),
           esc(c.diagProbable || '—'), esc(c.diagFinal || '—'),
           esc(c.fSintomas || '—'), esc(c.fNotif || c.fCaptura || '—'),
@@ -9690,7 +9691,7 @@ function resumenParaIA() {
       return /DENGUE/.test(C.norm(c.diagFinal)); }).length,
     casosNotificadosHoy: dia.hoy.length,
     foliosHoy: dia.hoy.slice(0, 30).map(function (c) {
-      return (c.padecimiento || 'Dengue') + ' ' + (c.folioSinave || c.folio); }),
+      return (c.padecimiento || 'Dengue') + ' ' + c.folio; }),
     pendientesSinReporte: pend.pendientes.length,
     pendientesVencidos72h: pend.vencidos.length,
     pendientesPorVencer72h: pend.porVencer.length,
