@@ -5748,6 +5748,18 @@ function alertasActuales(dias) {
     jursActivas(), estado.ajustes.equivalencias);
 }
 
+/* ID de cliente OAuth web creado el 22/12/2026 (proyecto
+   vectores-estatal, cuenta de trabajo, sin facturación). No es un
+   secreto: va precargado para que en iPhone solo toquen «Conectar
+   mi cuenta de Google». Editable en Importar por si cambia; si se
+   borra el campo, vuelve este valor por defecto. */
+var DRIVE_OAUTH_CLIENT_ID_DEFAULT =
+  '303027991343-s1mc8ojakfva5ssfsto57biudbub20fg.apps.googleusercontent.com';
+function clientIdDriveOAuth() {
+  return (estado.ajustes.driveOAuthClientId || '').trim() ||
+    DRIVE_OAUTH_CLIENT_ID_DEFAULT;
+}
+
 /* ---------- estado ---------- */
 var estado = {
   datos: {},        /* tipo -> {registros, lotes?, maxSemana?, importado, archivo} */
@@ -5761,7 +5773,7 @@ var estado = {
     sinaveResumenNotificado: '',
     sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
     sinaveUltimoResumen: null, sinaveUltimaDescarga: '',
-    driveOAuthClientId: '', driveOAuthConectado: false,
+    driveOAuthClientId: DRIVE_OAUTH_CLIENT_ID_DEFAULT, driveOAuthConectado: false,
     driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '' },
   versionDatos: 0,
   catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
@@ -6739,8 +6751,8 @@ function base64ABuffer(b64) {
    drive.readonly) y la app lista/descarga con la API oficial de
    Drive, que sí permite CORS. Flujo de redirección completa con
    token de ~1 hora (sin secreto de cliente en el código: el ID de
-   cliente web lo crea Ruben una vez en Google Cloud y se pega en
-   Importar; cada compañero debe estar como usuario de prueba y con
+   cliente web ya va precargado, editable en Importar; cada
+   compañero debe estar como usuario de prueba y con
    acceso a las carpetas). Al abrir, si el token venció, se renueva
    en silencio (prompt=none) una vez; si Google pide interacción,
    queda el botón «Conectar mi cuenta». La base Dengue solo baja a
@@ -6756,8 +6768,7 @@ function redirectUriOAuth() {
   return location.origin + location.pathname;
 }
 function conectarDriveOAuth(silencioso) {
-  var clientId = (estado.ajustes.driveOAuthClientId || '').trim();
-  if (!clientId) return false;
+  var clientId = clientIdDriveOAuth();
   var state = Math.random().toString(36).slice(2) +
     Math.random().toString(36).slice(2);
   try {
@@ -10949,15 +10960,15 @@ function secImportar() {
           ? 'Tu cuenta ya estaba conectada; el acceso de Google dura ' +
             'como una hora y se renueva solo al abrir. Si Google pide ' +
             'confirmar, toca el botón de conectar.'
-          : 'Pega el ID de cliente (se crea una sola vez, ver la guía ' +
-            'abajo), los enlaces de las carpetas y toca ' +
+          : 'El ID de cliente ya viene precargado: pega los enlaces ' +
+            'de las carpetas y toca ' +
             '<b>«Conectar mi cuenta de Google»</b>.')) + '</p>' +
       (a.driveOAuthError
         ? '<p class="alerta">' + esc(a.driveOAuthError) + '</p>' : '') +
       '<div class="formulario">' +
       '<label>ID de cliente OAuth de Google (aplicación web)' +
       '<input id="drive-client-id" value="' +
-      esc(a.driveOAuthClientId || '') +
+      esc(clientIdDriveOAuth()) +
       '" placeholder="1234567890-abc….apps.googleusercontent.com"></label>' +
       '<label>Enlace o ID de la carpeta de bases (Excel)' +
       '<input id="carpeta-drive" value="' + esc(a.carpetaDrive) +
@@ -10979,7 +10990,7 @@ function secImportar() {
         ? '<p class="alerta">Último intento: ' +
           esc(a.driveUltimoError) + '</p>' : '') +
       '</div><div id="drive-salida"></div>' +
-      '<details><summary><b>Guía: crear el ID de cliente (una sola vez)</b></summary>' +
+      '<details><summary><b>Guía: el ID de cliente ya viene precargado (solo si cambia)</b></summary>' +
       '<ol>' +
       '<li>Entra a <b>console.cloud.google.com</b> con la cuenta de ' +
       'trabajo y crea un proyecto (p. ej. «Vectores Estatal»).</li>' +
@@ -10995,8 +11006,9 @@ function secImportar() {
       'autorizados</b> pega <b>' + esc(location.origin) + '</b> y en ' +
       '<b>URI de redireccionamiento autorizados</b> pega <b>' +
       esc(redirectUriOAuth()) + '</b>.</li>' +
-      '<li>Copia el <b>ID de cliente</b> y pégalo arriba en cada ' +
-      'iPhone. Cada quien conecta su propia cuenta, que debe tener ' +
+      '<li>El <b>ID de cliente</b> actual ya viene precargado ' +
+      'arriba; solo pega uno nuevo si cambia. Cada quien conecta ' +
+      'su propia cuenta, que debe tener ' +
       'acceso a las carpetas compartidas.</li>' +
       '</ol>' +
       '<p class="t-detalle">Sin costo: la API de Drive es gratuita ' +
@@ -11246,10 +11258,7 @@ function enlazar() {
   if (sd) sd.onclick = function () {
     guardarCamposDrive().then(function () {
       if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
-        if ((estado.ajustes.driveOAuthClientId || '').trim())
-          conectarDriveOAuth(false);
-        else if ($('#drive-salida'))
-          $('#drive-salida').innerHTML = MENSAJE_DRIVE_IOS;
+        conectarDriveOAuth(false);
         return;
       }
       sincronizarDrive($('#drive-salida'), false);
@@ -11258,11 +11267,6 @@ function enlazar() {
   var btnConectar = $('#conectar-drive-oauth');
   if (btnConectar) btnConectar.onclick = function () {
     guardarCamposDrive().then(function () {
-      if (!(estado.ajustes.driveOAuthClientId || '').trim()) {
-        alert('Pega primero el ID de cliente OAuth (ver la guía en ' +
-          'esta misma pantalla).');
-        return;
-      }
       conectarDriveOAuth(false);
     });
   };
@@ -11636,7 +11640,6 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     if (hayPuenteDrive() || tokenDriveOAuthVigente())
       setTimeout(function () { sincronizarDrive(null, true); }, 2500);
     else if (estado.ajustes.driveOAuthConectado &&
-        (estado.ajustes.driveOAuthClientId || '').trim() &&
         !_oauthRecienConectado) {
       var falloSilencioso = 0, yaIntento = false;
       try {
