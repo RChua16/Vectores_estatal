@@ -1,5 +1,5 @@
-/* Vectores Estatal PWA v3.3 */
-var CACHE = 'vectores-estatal-v3.3';
+/* Vectores Estatal PWA v3.4 */
+var CACHE = 'vectores-estatal-v3.4';
 var SHELL = ['./', 'index.html', 'manifest.webmanifest',
              'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
