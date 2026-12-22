@@ -3904,6 +3904,12 @@ function procDengue(libro) {
       padecimiento: 'Dengue',
       sem: numOrNull(campo(o, ['SEM'])), anio: numOrNull(campo(o, ['ANO'])),
       jur: jur(campo(o, ['DES_JUR_RES'])) || jur(campo(o, ['CVE_JUR_RES'])),
+      /* v3.10: estado de residencia. Los foráneos traen número de
+         jurisdicción de OTRO estado (p. ej. JS3 Poza Rica, Veracruz)
+         que colisiona con las jurisdicciones de NL; sin este dato
+         contaban como pendientes de rociado estatales. */
+      edoRes: texto(campo(o, ['CVE_EDO_RES'])),
+      desEdoRes: texto(campo(o, ['DES_EDO_RES'])),
       municipio: texto(campo(o, ['DES_MPO_RES'])),
       colonia: texto(campo(o, ['IDE_COL'])),
       sector: texto(campo(o, ['Sector'])), manzana: texto(campo(o, ['Manzana'])),
@@ -3934,7 +3940,7 @@ function procDengue(libro) {
    folio = VEC_ID: es EL folio que se muestra/notifica (precisión
    de Ruben 22/12/2026) y la llave contra RC/plataforma.
    folioSinave = FOL_ID solo interno, nunca se muestra. */
-var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_JUR_RES',
+var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_EDO_RES','DES_EDO_RES','CVE_JUR_RES',
   'DES_JUR_RES','DES_MPO_RES','IDE_COL','DES_DIAG_PROBABLE',
   'DES_DIAG_FINAL','FEC_INI_SIGNOS_SINT','FEC_NOTIF_JUR','FEC_CAPTURA',
   'ESTATUS_CASO'];
@@ -3978,6 +3984,7 @@ function procesarSinaveTexto(textoArchivo, nombreArchivo) {
       padecimiento: info.padecimiento,
       sem: numOrNull(val(partes, 'SEM')), anio: numOrNull(val(partes, 'ANO')),
       jur: jur(val(partes, 'DES_JUR_RES')) || jur(val(partes, 'CVE_JUR_RES')),
+      edoRes: val(partes, 'CVE_EDO_RES'), desEdoRes: val(partes, 'DES_EDO_RES'),
       municipio: val(partes, 'DES_MPO_RES'),
       colonia: val(partes, 'IDE_COL'),
       sector: '', manzana: '',
@@ -4015,6 +4022,7 @@ function fusionarSinave(anteriores, nuevos) {
       r.casaCasoPlat = a.casaCasoPlat || '';
       r.fRociadoPlat = a.fRociadoPlat || null;
     }
+    if (!r.edoRes && a.edoRes) { r.edoRes = a.edoRes; r.desEdoRes = a.desEdoRes || ''; }
     if (!r.sector && a.sector) r.sector = a.sector;
     if (!r.manzana && a.manzana) r.manzana = a.manzana;
     if (!r.folioSinave && a.folioSinave) r.folioSinave = a.folioSinave;
@@ -4533,9 +4541,21 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
       if (!prev || (r.fecha && (!prev.fecha || r.fecha < prev.fecha))) rcPorFolio[f] = r;
     });
   });
-  var pendientes = [], fueraIndicador = [], trabajados = 0, conAccion = 0, accionNoTrabajada = 0;
+  var pendientes = [], fueraIndicador = [], foraneos = [], trabajados = 0, conAccion = 0, accionNoTrabajada = 0;
   var dentro72 = 0, fuera72 = 0, totalNotif = 0;
   (casos || []).forEach(function (c) {
+    /* v3.10 (auditoría 22/12/2026): caso foráneo (residencia fuera
+       de NL, CVE_EDO_RES != 19) no es pendiente de rociado de NL ni
+       entra al indicador: su jurisdicción es de otro estado y el
+       número colisionaba con las JS de NL (11 de los 22 que salían).
+       Va a su apartado, visible, sin inflar el conteo. */
+    if (c.edoRes && String(c.edoRes).trim() !== '19') {
+      foraneos.push({ folio: c.folio, jur: c.jur, sem: c.sem,
+        diag: c.diagProbable || c.diagFinal || c.diag || '',
+        colonia: c.colonia || '', municipio: c.municipio || '',
+        desEdoRes: c.desEdoRes || '', fNotif: c.fNotif || c.fCaptura || null });
+      return;
+    }
     if (jurs && jurs.indexOf(c.jur) < 0) return;
     var r = rcPorFolio[c.folio];
     /* v2.8 (Ruben, 21/12/2026): la parte de Rociados pegada en la base
@@ -4592,7 +4612,8 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
   var vencidos = pendientes.filter(function (p) { return p.vencido; });
   var porVencer = pendientes.filter(function (p) { return p.porVencer; });
   fueraIndicador.sort(function (a, b) { return b.dias - a.dias; });
-  return { pendientes: pendientes, fueraIndicador: fueraIndicador, trabajados: trabajados, conAccion: conAccion,
+  return { pendientes: pendientes, fueraIndicador: fueraIndicador, foraneos: foraneos,
+    trabajados: trabajados, conAccion: conAccion,
     accionNoTrabajada: accionNoTrabajada, vencidos: vencidos, porVencer: porVencer,
     dentro72: dentro72, fuera72: fuera72, totalNotif: totalNotif,
     indicador72: totalNotif ? dentro72 / totalNotif * 100 : null, hoy: hoyISO };
@@ -4621,6 +4642,7 @@ function casosParaPendientes(dengue, sinave) {
     /* SINAVE más nuevo pero sin plataforma: conserva datos frescos
        y cualquier estado de rociado ya conocido. */
     porFolio[c.folio] = Object.assign({}, a, c, {
+      edoRes: c.edoRes || a.edoRes || '', desEdoRes: c.desEdoRes || a.desEdoRes || '',
       enPlataforma: !!a.enPlataforma, casaCasoPlat: a.casaCasoPlat || '',
       fRociadoPlat: a.fRociadoPlat || null,
       sector: c.sector || a.sector || '', manzana: c.manzana || a.manzana || '' });
@@ -4701,7 +4723,8 @@ function atencionPorJurisdiccion(casos, rc) {
   });
   var filas = [];
   for (var j = 1; j <= 8; j++) {
-    var dj = (casos || []).filter(function (c) { return c.jur === j; });
+    var dj = (casos || []).filter(function (c) {
+      return c.jur === j && !(c.edoRes && String(c.edoRes).trim() !== '19'); });
     /* Plataforma = reporte en la base Dengue o folio en descarga RC. */
     var folios = {};
     (rc || []).forEach(function (r) {
@@ -7006,6 +7029,11 @@ function datosNecesitanReproceso() {
       if (!regsAnio.length) return;
       if (tipo === 'dengue' &&
           regsAnio.some(function (r) { return !('enPlataforma' in r); }))
+        falta = true;
+      /* v3.10: estado de residencia para no contar foráneos como
+         pendientes de NL; reprocesar Dengue/SINAVE guardados. */
+      if ((tipo === 'dengue' || tipo === 'sinaveDengue') &&
+          regsAnio.some(function (r) { return !('edoRes' in r); }))
         falta = true;
       if (tiposRfc.indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('rfcOperador' in r); }))
@@ -10355,6 +10383,15 @@ function secRociado() {
     tabla(['Folio', 'Jur.', 'Sem.', 'Diagnóstico probable', 'Notificación', 'Estado'],
       pend.pendientes.slice(0, 100).map(filaPendiente)) +
     (pend.pendientes.length > 100 ? '<p class="t-detalle">Mostrando 100 de ' + fmt(pend.pendientes.length) + '.</p>' : '') +
+    ((pend.foraneos && pend.foraneos.length)
+      ? '<p class="t-detalle">Aparte: <b>' + fmt(pend.foraneos.length) +
+        ' casos foráneos</b> (residencia fuera de Nuevo León) sin registro de ' +
+        'rociado en NL; no cuentan como pendientes estatales porque su ' +
+        'jurisdicción es de otro estado: ' +
+        pend.foraneos.slice(0, 15).map(function (f) {
+          return esc(f.folio) + ' (' + esc(f.desEdoRes || 'foráneo') + ')';
+        }).join(', ') + '.</p>'
+      : '') +
     '<h3>Trabajados fuera de indicador (' + fmt(pend.fueraIndicador.length) + ')</h3>' +
     '<p class="t-detalle">Casos con acción de rociado realizada después de las 72 horas: ' +
     'ya se trabajaron, no son pendientes ni «sin rociado»; solo quedaron fuera del indicador.</p>' +
