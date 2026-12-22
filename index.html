@@ -6724,6 +6724,14 @@ function base64ABuffer(b64) {
   for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   return u8.buffer;
 }
+var MENSAJE_DRIVE_IOS =
+  '<div class="aviso"><b>En iPhone la conexión automática a Drive no ' +
+  'está disponible.</b> Google no permite que la versión web lea la ' +
+  'carpeta directamente; no es un error de tu enlace ni de tu cuenta. ' +
+  'La sincronización automática de la carpeta funciona en la app ' +
+  'Android. Aquí las bases se importan desde <b>Archivos</b>: descarga ' +
+  'los Excel de la carpeta de Drive a tu iPhone y luego elige ' +
+  '<b>«Elegir archivos (Excel o SINAVE .rar/.txt)»</b> arriba.</div>';
 var MENSAJE_DRIVE_BLOQUEADO =
   '<div class="error-drive"><b>No pude leer la carpeta.</b> Google respondió como si ' +
   'estuviera restringida. Para que la sincronización automática funcione sin cuentas, ' +
@@ -6884,6 +6892,15 @@ function fechaArchivoSinave(nombre) {
 }
 function sincronizarDrive(salida, automatica, opciones) {
   opciones = opciones || {};
+  /* En navegador/iPhone Google no deja leer la carpeta Drive desde
+     la página (CORS): no intentar siquiera, para no mostrar un
+     error técnico crudo («Load failed» en iOS). Ahí las bases se
+     importan desde Archivos; la sincronización automática de la
+     carpeta es de la app Android. */
+  if (!(window.TableroNative && window.TableroNative.driveFetchText)) {
+    if (salida && !automatica) salida.innerHTML = MENSAJE_DRIVE_IOS;
+    return Promise.resolve(0);
+  }
   /* Dos carpetas: bases (Excel, incl. base Dengue intacta) y descargas
      SINAVE (.rar/.txt) en su propia carpeta (Ruben, 21/12/2026). */
   if (sincronizandoDrive) {
@@ -10675,22 +10692,36 @@ function analisisIndicadores(probables, confirmados, geo, conCoord, pend, phmr, 
 }
 
 function secImportar() {
+  var esWeb = !(window.TableroNative && window.TableroNative.driveFetchText);
   var guiaWeb = '';
-  if (!(window.TableroNative && window.TableroNative.driveFetchText)) {
+  if (esWeb) {
     guiaWeb = '<div class="aviso"><b>Versión web (iPhone y navegador).</b> ' +
       (esIOS() && !esPWAInstalada()
         ? 'Para instalarla como app: toca <b>Compartir</b> en Safari y elige ' +
           '<b>«Agregar a pantalla de inicio»</b>. Quedará con su ícono VE y abrirá ' +
           'sin conexión tras la primera carga. '
         : '') +
-      'En el navegador, Google no permite que la app lea la carpeta de Drive ' +
-      'directamente (bloqueo CORS), así que la sincronización automática de la ' +
-      'carpeta es solo de la app Android. En iPhone la ruta es: abre la carpeta ' +
-      'en la app de Drive o Safari, descarga los Excel a <b>Archivos</b> y aquí ' +
-      'toca <b>«Elegir archivos Excel»</b> para importarlos; todo se procesa y ' +
-      'guarda solo en tu teléfono. PRIMARIO_OV se lee en flujo igual que en ' +
-      'Android, pero por su tamaño conviene importarlo con wifi y esperar a que ' +
-      'termine el aviso de importación.</div>';
+      '<b>En iPhone la conexión automática a Drive no está disponible:</b> ' +
+      'Google no permite que la versión web lea la carpeta directamente, ' +
+      'así que aquí no hay que pegar ningún enlace. La sincronización ' +
+      'automática de la carpeta es de la app Android.</div>' +
+      '<h3>Cómo importar las bases en iPhone</h3>' +
+      '<ol>' +
+      '<li>Abre la carpeta compartida en la <b>app de Google Drive</b> ' +
+      '(o en Safari) con tu cuenta.</li>' +
+      '<li>En cada archivo Excel que necesites toca <b>⋯ → Descargar</b> ' +
+      '(o «Abrir en…» → <b>Guardar en Archivos</b>). Quedan en la app ' +
+      '<b>Archivos</b>, en «Descargas».</li>' +
+      '<li>Regresa aquí, toca <b>«Elegir archivos (Excel o SINAVE ' +
+      '.rar/.txt)»</b> y selecciona los archivos que descargaste; ' +
+      'puedes elegir varios a la vez.</li>' +
+      '<li>Espera el aviso de importación terminada. Todo se procesa y ' +
+      'guarda solo en tu teléfono. Para actualizar, repite con los ' +
+      'archivos nuevos.</li>' +
+      '</ol>' +
+      '<p class="t-detalle">PRIMARIO_OV se lee en flujo igual que en ' +
+      'Android, pero por su tamaño conviene descargarlo e importarlo ' +
+      'con wifi y esperar a que termine el aviso de importación.</p>';
   }
   var html = '<h2>Importar bases</h2>' + guiaWeb +
     '<p>Elige los Excel tal como los descargas de la plataforma. La app reconoce cada base ' +
@@ -10708,6 +10739,10 @@ function secImportar() {
     '<label class="btn grande">Elegir archivos (Excel o SINAVE .rar/.txt)' +
     '<input type="file" id="archivos" accept=".xlsx,.rar,.txt" multiple hidden></label>' +
     '<div id="import-salida"></div>' +
+    /* En iPhone/navegador no se muestran los campos de Drive: Google
+       no deja leer la carpeta desde la web y pegar el enlace solo
+       llevaba a un error. La guía de arriba es la ruta. */
+    (esWeb ? '' :
     '<h3>Carpeta compartida (Google Drive)</h3>' +
     '<p>Pega el enlace de la carpeta y toca <b>«Sincronizar carpeta»</b>: la app lista ' +
     'los Excel de la carpeta de bases y, de la carpeta aparte de SINAVE, las ' +
@@ -10739,7 +10774,7 @@ function secImportar() {
     (estado.ajustes.driveUltimoError
       ? '<p class="alerta">Último intento automático: ' +
         esc(estado.ajustes.driveUltimoError) + '</p>' : '') +
-    '</div><div id="drive-salida"></div>';
+    '</div><div id="drive-salida"></div>');
   return html;
 }
 
@@ -10973,11 +11008,12 @@ function enlazar() {
         btn.textContent = textoOriginal;
         if (!ok)
           alert('No se pudo generar la notificación de hoy. Revisa que ' +
-            'la carpeta SINAVE esté vinculada en Importar y que ya esté ' +
-            'la descarga de hoy; el detalle queda en Importar.');
+            'ya esté importada la descarga SINAVE de hoy (en iPhone se ' +
+            'importa desde Archivos, en Importar).');
       };
       var disparar = function () {
-        if ((estado.ajustes.carpetaSinave || '').trim()) {
+        if ((estado.ajustes.carpetaSinave || '').trim() &&
+            window.TableroNative && window.TableroNative.driveFetchText) {
           sincronizarDrive(null, false,
             { forzarSinave: true, forzarNotificacion: true })
             .then(function () { terminar(_syncSinaveOk); },
