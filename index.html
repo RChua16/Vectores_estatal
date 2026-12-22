@@ -99,6 +99,11 @@ h4{margin:18px 0 6px;font-size:15px;color:var(--teal-osc)}
 .chips-semanas .chip:active{transform:scale(.94)}
 details.desplegable summary{font-weight:600;color:var(--teal-osc)}
 #consulta-respuesta p{background:#eef7f7;border:1px solid #b2dfdb;border-radius:10px;padding:10px 12px;line-height:1.5;white-space:pre-wrap}
+#aviso-flotante{position:fixed;left:12px;right:12px;bottom:16px;z-index:80;background:linear-gradient(135deg,var(--teal-osc),var(--teal));color:#fff;border-radius:16px;padding:16px 18px;box-shadow:0 14px 34px rgba(0,0,0,.35);opacity:0;transform:translateY(18px);transition:opacity .3s ease,transform .3s ease;max-width:640px;margin:0 auto}
+#aviso-flotante.visible{opacity:1;transform:none}
+#aviso-flotante .aviso-titulo{font-weight:700;font-size:16px;margin-bottom:6px;padding-right:28px}
+#aviso-flotante .aviso-cuerpo{font-size:14px;line-height:1.5;white-space:pre-line}
+#aviso-flotante .aviso-cerrar{position:absolute;top:8px;right:12px;background:none;border:0;color:#fff;font-size:24px;line-height:1;cursor:pointer;padding:4px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
@@ -5751,7 +5756,7 @@ var estado = {
     sinaveNotificados: { fecha: '', llaves: [] },
     sinaveResumenNotificado: '',
     sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
-    sinaveUltimoResumen: null },
+    sinaveUltimoResumen: null, sinaveUltimaDescarga: '' },
   versionDatos: 0,
   catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
   existencias: [],
@@ -5970,6 +5975,50 @@ function notificar(titulo, cuerpo, id) {
     } catch (e) { /* sin notificaciones en este navegador */ }
   }
 }
+function cancelarNotificacion(id) {
+  if (window.TableroNative && window.TableroNative.cancelNotify)
+    window.TableroNative.cancelNotify(id || 1);
+}
+/* Aviso flotante dentro de la app (Ruben, 22/12/2026): al tocar
+   «Ver notificación de hoy» el resumen también se ve en pantalla,
+   además de la notificación del sistema. */
+function mostrarAvisoFlotante(titulo, cuerpo) {
+  if (typeof document === 'undefined' || !document.body) return;
+  var viejo = document.getElementById('aviso-flotante');
+  if (viejo && viejo.parentNode) viejo.parentNode.removeChild(viejo);
+  var div = document.createElement('div');
+  div.id = 'aviso-flotante';
+  div.setAttribute('role', 'status');
+  div.innerHTML = '<button class="aviso-cerrar" aria-label="Cerrar">×</button>' +
+    '<div class="aviso-titulo"></div><div class="aviso-cuerpo"></div>';
+  div.querySelector('.aviso-titulo').textContent = titulo;
+  div.querySelector('.aviso-cuerpo').textContent = cuerpo;
+  div.querySelector('.aviso-cerrar').onclick = function () {
+    if (div.parentNode) div.parentNode.removeChild(div);
+  };
+  document.body.appendChild(div);
+  setTimeout(function () { div.classList.add('visible'); }, 30);
+  setTimeout(function () {
+    div.classList.remove('visible');
+    setTimeout(function () {
+      if (div.parentNode) div.parentNode.removeChild(div);
+    }, 350);
+  }, 12000);
+}
+/* Widget Android SINAVE (v3.2): nuevos probables y confirmados
+   nuevos estatales de la última descarga + fecha. */
+function actualizarWidgetSinave(nuevos, confirmados, fecha) {
+  if (!(window.TableroNative && window.TableroNative.setSinaveWidget)) return;
+  var r = C.resumenCambiosSinave(nuevos || [], confirmados || []);
+  function det(g) {
+    return 'Dengue ' + g.porPadecimiento.Dengue.total +
+      ' · Zika ' + g.porPadecimiento.Zika.total +
+      ' · ChikV ' + g.porPadecimiento.Chikungunya.total;
+  }
+  window.TableroNative.setSinaveWidget(r.nuevos.total, r.confirmados.total,
+    fecha || estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal(),
+    det(r.nuevos), det(r.confirmados));
+}
 function esIOS() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -5979,7 +6028,9 @@ function esPWAInstalada() {
     window.navigator.standalone === true;
 }
 function resumenDiario() {
-  var jurs = jursActivas();
+  /* Pendientes del resumen: siempre las jurisdicciones asignadas,
+     aunque la vista esté en «ver todo el estado» (v3.2). */
+  var jurs = estado.ajustes.jurs;
   var sinave = C.resumenSinaveEstatalDia(casosSinaveRecientes());
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'), jurs);
   var alertas = alertasActuales(90).length;
@@ -5987,7 +6038,7 @@ function resumenDiario() {
     ' (Dengue ' + sinave.porPadecimiento.Dengue.total +
     ' · Zika ' + sinave.porPadecimiento.Zika.total +
     ' · Chikungunya ' + sinave.porPadecimiento.Chikungunya.total + ')' +
-    ' · Pendientes de rociado (sin ningún reporte): ' + pend.pendientes.length +
+    ' · Pendientes de rociado en tus jurisdicciones (sin ningún reporte): ' + pend.pendientes.length +
     ' (' + pend.vencidos.length + ' pasaron 72 h sin reporte, ' +
     pend.porVencer.length + ' por cumplirlas; los trabajados fuera de 72 h ' +
     'ya tienen rociado y no cuentan) · Insumos por caducar ' +
@@ -6001,22 +6052,49 @@ function resumenDiario() {
 function revisarPendientesRC(forzar) {
   var hoy = C.fechaHoyLocal();
   if (!forzar && localStorage.getItem('tv-ultima-alerta-rc') === hoy) return;
+  /* v3.2 (Ruben, 22/12/2026): la notificación de pendientes es de
+     TUS jurisdicciones asignadas, aunque la vista esté en «ver todo
+     el estado». Antes usaba las jurisdicciones activas: con «ver
+     todo» contaba los pendientes de todo el estado (los 23 que
+     reportó) y la notificación vieja quedaba en la bandeja sin
+     actualizarse. Universo unión base Dengue + SINAVE; pendiente
+     solo sin ningún reporte. */
+  var jurs = estado.ajustes.jurs;
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'),
-    jursActivas(), hoy);
-  if (!pend.vencidos.length && !pend.porVencer.length) return;
+    jurs, hoy);
+  if (!pend.vencidos.length && !pend.porVencer.length) {
+    cancelarNotificacion(30);
+    return;
+  }
   localStorage.setItem('tv-ultima-alerta-rc', hoy);
   var partes = [];
   if (pend.vencidos.length)
     partes.push(pend.vencidos.length + ' pasaron las 72 h sin actividad reportada');
   if (pend.porVencer.length)
     partes.push(pend.porVencer.length + ' están por cumplir 72 h sin actividad');
-  notificar('Pendientes de rociado (sin ningún reporte): ' + pend.pendientes.length,
-    partes.join(' · ') + '. No incluye renuentes, ausentes, no localizados ' +
+  var folios = pend.pendientes.slice(0, 10).map(function (p) {
+    return 'JS' + p.jur + ' ' + p.folio +
+      (p.colonia ? ' (' + p.colonia + ')' : '');
+  }).join(' · ');
+  if (pend.pendientes.length > 10)
+    folios += ' · y ' + (pend.pendientes.length - 10) + ' más';
+  notificar('Pendientes de rociado en tus jurisdicciones (JS' +
+      jurs.join(' y JS') + '): ' + pend.pendientes.length,
+    partes.join(' · ') + '. Folios: ' + folios +
+    '. No incluye renuentes, ausentes, no localizados ' +
     'ni trabajados fuera de las 72 h (esos ya tienen rociado). Detalle en Rociado.', 30);
 }
 function actualizarResumenNativo() {
   if (window.TableroNative && window.TableroNative.setDailySummary)
     window.TableroNative.setDailySummary('Vectores Estatal', resumenDiario());
+  var pend = cambiosPendientesSinave();
+  var ultimo = estado.ajustes.sinaveUltimoResumen;
+  if (pend.nuevos.length || pend.confirmados.length)
+    actualizarWidgetSinave(pend.nuevos, pend.confirmados,
+      estado.ajustes.sinaveUltimaDescarga);
+  else if (ultimo)
+    actualizarWidgetSinave(ultimo.nuevos, ultimo.confirmados,
+      ultimo.fechaDescarga || ultimo.fecha);
 }
 
 /* ---------- importación ---------- */
@@ -6284,10 +6362,15 @@ function notificarResumenSinaveDiario(forzar) {
   var texto = C.textoNotificacionSinaveGeneral(
     C.resumenCambiosSinave(nuevos, confirmados));
   notificar(texto.titulo, texto.cuerpo, 10);
+  actualizarWidgetSinave(nuevos, confirmados,
+    estado.ajustes.sinaveUltimaDescarga || hoy);
+  if (forzar && !MODO_SYNC_FONDO)
+    mostrarAvisoFlotante(texto.titulo, texto.cuerpo);
   if (!usarUltimo) {
     estado.ajustes.sinaveResumenNotificado = hoy;
     estado.ajustes.sinaveUltimoResumen = { fecha: hoy, nuevos: nuevos,
-      confirmados: confirmados };
+      confirmados: confirmados,
+      fechaDescarga: estado.ajustes.sinaveUltimaDescarga || hoy };
     estado.ajustes.sinaveCambiosPendientes =
       { nuevos: [], confirmados: [] };
   }
@@ -6387,6 +6470,10 @@ function importarItems(items, salida, opciones) {
         resultados.forEach(function (r) {
           if (['sinaveDengue', 'zika', 'chikungunya'].indexOf(r.tipo) >= 0) {
             sinaveImportado = true;
+            var fDesc = fechaArchivoSinave(file.name) || C.fechaHoyLocal();
+            if (!estado.ajustes.sinaveUltimaDescarga ||
+                fDesc > estado.ajustes.sinaveUltimaDescarga)
+              estado.ajustes.sinaveUltimaDescarga = fDesc;
             var cambiosSinave = registrarCambiosSinave(
               todosRegsTipo(r.tipo), r.registros);
             salida.innerHTML += '<p class="ok"><b>' +
@@ -8882,18 +8969,49 @@ function secSinave() {
       'carpeta SINAVE en Importar y sincroniza; los casos reportados ' +
       'del día aparecerán aquí desglosados por padecimiento.');
   var pend = pendActual(jurs);
+  /* v3.2 (Ruben, 22/12/2026): cifra principal = casos nuevos de la
+     última descarga contra la anterior, estatal. Antes decía
+     «reportados hoy: 0» y luego «último día (5)», que se leía como
+     contradicción: la descarga de la mañana trae notificaciones de
+     ayer. */
+  var pendCambios = cambiosPendientesSinave();
+  var ultimo = estado.ajustes.sinaveUltimoResumen;
+  var nuevos = (pendCambios.nuevos.length || pendCambios.confirmados.length)
+    ? pendCambios.nuevos : ((ultimo && ultimo.nuevos) || []);
+  var confirmados = (pendCambios.nuevos.length || pendCambios.confirmados.length)
+    ? pendCambios.confirmados : ((ultimo && ultimo.confirmados) || []);
+  var resumen = C.resumenCambiosSinave(nuevos, confirmados);
+  var fDescarga = estado.ajustes.sinaveUltimaDescarga ||
+    (ultimo && (ultimo.fechaDescarga || ultimo.fecha)) || '';
+  function detPad(g) {
+    return 'Dengue ' + fmt(g.porPadecimiento.Dengue.total) +
+      ' · Zika ' + fmt(g.porPadecimiento.Zika.total) +
+      ' · Chikungunya ' + fmt(g.porPadecimiento.Chikungunya.total);
+  }
+  var alcance = jurs ? 'jurisdicciones ' + jurs.join(' y ')
+    : 'todo el estado';
   var html = '<h2>SINAVE · Casos reportados</h2>' +
     '<p><button class="btn ver-notif-sinave">Ver notificación de hoy</button></p>' +
-    '<p class="t-detalle">Casos reportados del día por padecimiento, ' +
-    'según tus jurisdicciones. Solo información operativa: folio, ' +
-    'jurisdicción, municipio, colonia, diagnóstico y fechas.</p>';
+    '<div class="rejilla">' +
+    tarjeta('Casos nuevos en el estado', fmt(resumen.nuevos.total),
+      'última descarga' + (fDescarga ? ' (' + esc(fDescarga) + ')' : '') +
+      ' contra la anterior · ' + detPad(resumen.nuevos)) +
+    tarjeta('Confirmados nuevos en el estado',
+      fmt(resumen.confirmados.total),
+      'diagnóstico final confirmado en la última descarga · ' +
+      detPad(resumen.confirmados)) +
+    '</div>' +
+    '<p class="t-detalle">Abajo, los casos por padecimiento según ' +
+    esc(alcance) + ', por su fecha de notificación. Solo información ' +
+    'operativa: folio, jurisdicción, municipio, colonia, diagnóstico ' +
+    'y fechas.</p>';
   grupos.forEach(function (g) {
     var dia = C.casosNotificadosDia(g[1], jurs);
     var lista = dia.hoy.length ? dia.hoy : dia.ultimos;
     html += '<h3>' + esc(g[0]) + ' · ' +
       (dia.hoy.length
-        ? 'reportados hoy (' + esc(dia.fecha) + '): ' + fmt(dia.hoy.length)
-        : 'reportados hoy: 0 · último día en la descarga: ' +
+        ? 'notificados hoy (' + esc(dia.fecha) + '): ' + fmt(dia.hoy.length)
+        : 'sin notificaciones hoy · último día con notificaciones: ' +
           esc(dia.ultimaFecha || '—') + ' (' + fmt(dia.ultimos.length) + ')') +
       '</h3>';
     if (!lista.length) {
@@ -11093,11 +11211,28 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     }, function (e) { terminarFondo(false, e && e.message); });
     return;
   }
+  /* Widget SINAVE: el toque abre la app en la pestaña SINAVE. */
+  window.__irSeccion = function (sec) {
+    if (SECCIONES.some(function (x) { return x[0] === sec; })) {
+      estado.seccion = sec; render();
+    }
+  };
+  if (window.TableroNative && window.TableroNative.seccionInicial) {
+    var secInicial = window.TableroNative.seccionInicial();
+    if (secInicial) estado.seccion = secInicial;
+  }
   render();
   if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
   actualizarResumenNativo();
   revisarAlertasInsumos(false);
-  revisarPendientesRC(false);
+  /* v3.2: la primera vez se reevalúa la notificación de pendientes
+     para reemplazar la vieja (conteo estatal con «ver todo») por la
+     de tus jurisdicciones, con el mismo id. */
+  if (!localStorage.getItem('tv-alerta-rc-v32')) {
+    localStorage.setItem('tv-alerta-rc-v32', '1');
+    localStorage.removeItem('tv-ultima-alerta-rc');
+    revisarPendientesRC(true);
+  } else revisarPendientesRC(false);
   /* Revisión automática de la carpeta compartida al abrir (reintento
      si la sincronización de la mañana no pudo correr). */
   if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave)
