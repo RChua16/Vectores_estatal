@@ -5760,7 +5760,9 @@ var estado = {
     sinaveNotificados: { fecha: '', llaves: [] },
     sinaveResumenNotificado: '',
     sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
-    sinaveUltimoResumen: null, sinaveUltimaDescarga: '' },
+    sinaveUltimoResumen: null, sinaveUltimaDescarga: '',
+    driveOAuthClientId: '', driveOAuthConectado: false,
+    driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '' },
   versionDatos: 0,
   catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
   existencias: [],
@@ -6266,9 +6268,9 @@ function rellenarCoordenadasPrimario() {
   return rellenadas;
 }
 function importarPrimarioOv(file, salida) {
-  var fuente = file.cacheArchivo
+  var fuente = file.fuente || (file.cacheArchivo
     ? fuenteDeCacheDrive(file.cacheArchivo, file.tamano)
-    : fuenteDeArchivo(file.file || file);
+    : fuenteDeArchivo(file.file || file));
   var lineaId = 'progreso-primario-' + Math.random().toString(36).slice(2, 8);
   salida.innerHTML += '<p id="' + lineaId + '">Leyendo PRIMARIO_OV en flujo…</p>';
   function progreso(p) {
@@ -6298,6 +6300,7 @@ function importarPrimarioOv(file, salida) {
         var meta = file.metaDrive || {};
         estado.ajustes.driveArchivos[file.idDrive] = {
           nombre: file.name, hash: meta.hash || null, etag: meta.etag || null,
+          md5: meta.md5 || null, modifiedTime: meta.modifiedTime || null,
           lastModified: meta.lastModified || null, size: meta.size || file.tamano || null,
           sync: new Date().toISOString(),
           ultimaDescargaPrimario: new Date().toISOString(),
@@ -6430,7 +6433,7 @@ function importarItems(items, salida, opciones) {
       if ((C.esPrimarioOvNombre(file.name) ||
            (file.size && file.size > 25 * 1024 * 1024) ||
            (file.tamano && file.tamano > 25 * 1024 * 1024)) &&
-          (file.cacheArchivo || file.file || (file.slice && file.size)))
+          (file.cacheArchivo || file.file || file.fuente || (file.slice && file.size)))
         return importarPrimarioOv(file, salida)
           .then(function (n) { cambios += n; })
           .catch(function (e) {
@@ -6566,10 +6569,15 @@ function importarItems(items, salida, opciones) {
               ' ' + anio + ': ' + fmt(registros.length) + ' registros importados.</p>';
           });
         });
-        if (file.idDrive)
+        if (file.idDrive) {
+          var metaImp = file.metaDrive || {};
           estado.ajustes.driveArchivos[file.idDrive] =
             { nombre: file.name, hash: paquete.hash, esquema: 7,
+              md5: metaImp.md5 || null,
+              modifiedTime: metaImp.modifiedTime || null,
+              size: metaImp.size || null,
               sync: new Date().toISOString() };
+        }
       }).catch(function (e) {
         if (C.esArchivoSinave(file.name)) erroresSinave++;
         salida.innerHTML += '<p class="alerta">Error con ' + esc(file.name) + ': ' + esc(e.message) + '</p>';
@@ -6724,14 +6732,193 @@ function base64ABuffer(b64) {
   for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   return u8.buffer;
 }
+
+/* ---------- Drive con cuenta autorizada (OAuth web, v3.6) ----------
+   En iPhone/navegador la carpeta ya no se lee por enlace público:
+   cada quien conecta SU cuenta de Google (solo lectura,
+   drive.readonly) y la app lista/descarga con la API oficial de
+   Drive, que sí permite CORS. Flujo de redirección completa con
+   token de ~1 hora (sin secreto de cliente en el código: el ID de
+   cliente web lo crea Ruben una vez en Google Cloud y se pega en
+   Importar; cada compañero debe estar como usuario de prueba y con
+   acceso a las carpetas). Al abrir, si el token venció, se renueva
+   en silencio (prompt=none) una vez; si Google pide interacción,
+   queda el botón «Conectar mi cuenta». La base Dengue solo baja a
+   cuentas autorizadas en la carpeta: nada de enlaces públicos. */
+function hayPuenteDrive() {
+  return !!(window.TableroNative && window.TableroNative.driveFetchText);
+}
+function tokenDriveOAuthVigente() {
+  return !!(estado.ajustes.driveOAuthToken &&
+    Date.now() < (estado.ajustes.driveOAuthExpira || 0) - 60000);
+}
+function redirectUriOAuth() {
+  return location.origin + location.pathname;
+}
+function conectarDriveOAuth(silencioso) {
+  var clientId = (estado.ajustes.driveOAuthClientId || '').trim();
+  if (!clientId) return false;
+  var state = Math.random().toString(36).slice(2) +
+    Math.random().toString(36).slice(2);
+  try {
+    localStorage.setItem('tv-oauth-state', state);
+    if (silencioso) sessionStorage.setItem('tv-oauth-silencioso', '1');
+  } catch (e) {}
+  var url = 'https://accounts.google.com/o/oauth2/v2/auth' +
+    '?client_id=' + encodeURIComponent(clientId) +
+    '&redirect_uri=' + encodeURIComponent(redirectUriOAuth()) +
+    '&response_type=token' +
+    '&scope=' + encodeURIComponent(
+      'https://www.googleapis.com/auth/drive.readonly') +
+    '&include_granted_scopes=true' +
+    '&state=' + encodeURIComponent(state) +
+    (silencioso ? '&prompt=none' : '&prompt=select_account');
+  location.assign(url);
+  return true;
+}
+var _oauthRecienConectado = false;
+function procesarRetornoOAuth() {
+  var hash = location.hash || '';
+  if (hash.indexOf('access_token=') < 0 && hash.indexOf('error=') < 0)
+    return;
+  var params = {};
+  hash.replace(/^#/, '').split('&').forEach(function (par) {
+    var i = par.indexOf('=');
+    if (i > 0) params[par.slice(0, i)] =
+      decodeURIComponent(par.slice(i + 1).replace(/\+/g, ' '));
+  });
+  try {
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (e) {}
+  var esperado = null;
+  try { esperado = localStorage.getItem('tv-oauth-state'); } catch (e) {}
+  if (params.access_token && esperado && params.state === esperado) {
+    estado.ajustes.driveOAuthToken = params.access_token;
+    estado.ajustes.driveOAuthExpira = Date.now() +
+      (parseInt(params.expires_in, 10) || 3600) * 1000;
+    estado.ajustes.driveOAuthConectado = true;
+    estado.ajustes.driveOAuthError = '';
+    _oauthRecienConectado = true;
+    try { localStorage.removeItem('tv-oauth-fallo'); } catch (e) {}
+  } else if (params.error) {
+    /* Renovación silenciosa sin sesión/consentimiento: no insistir
+       en bucle; se reintenta en silencio tras 12 h o con el botón. */
+    estado.ajustes.driveOAuthError =
+      'Google pidió confirmar la cuenta; toca «Conectar mi cuenta ' +
+      'de Google» en Importar para renovar el acceso.';
+    try {
+      localStorage.setItem('tv-oauth-fallo', String(Date.now()));
+    } catch (e) {}
+  }
+  guardarAjustes();
+}
+function desconectarDriveOAuth() {
+  var token = estado.ajustes.driveOAuthToken;
+  estado.ajustes.driveOAuthToken = '';
+  estado.ajustes.driveOAuthExpira = 0;
+  estado.ajustes.driveOAuthConectado = false;
+  estado.ajustes.driveOAuthError = '';
+  if (token && window.fetch)
+    fetch('https://oauth2.googleapis.com/revoke?token=' +
+      encodeURIComponent(token), { method: 'POST' }).catch(function () {});
+  return guardarAjustes();
+}
+function driveApiFetch(url, opciones) {
+  opciones = opciones || {};
+  opciones.headers = opciones.headers || {};
+  opciones.headers.Authorization =
+    'Bearer ' + estado.ajustes.driveOAuthToken;
+  return fetch(url, opciones).then(function (r) {
+    if (r.status === 401) {
+      estado.ajustes.driveOAuthToken = '';
+      estado.ajustes.driveOAuthExpira = 0;
+      estado.ajustes.driveOAuthError =
+        'La sesión de Google venció; toca «Conectar mi cuenta de ' +
+        'Google» en Importar.';
+      guardarAjustes();
+      var e = new Error('sesion-google-vencida');
+      e.sesionVencida = true;
+      throw e;
+    }
+    return r;
+  });
+}
+function listarCarpetaDriveApi(idCarpeta, profundidad, vistos) {
+  profundidad = profundidad || 0; vistos = vistos || {};
+  if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
+  vistos[idCarpeta] = true;
+  var q = encodeURIComponent("'" + idCarpeta +
+    "' in parents and trashed = false");
+  var url = 'https://www.googleapis.com/drive/v3/files?q=' + q +
+    '&fields=' + encodeURIComponent(
+      'files(id,name,mimeType,size,modifiedTime,md5Checksum)') +
+    '&pageSize=1000&supportsAllDrives=true' +
+    '&includeItemsFromAllDrives=true';
+  return driveApiFetch(url).then(function (r) {
+    if (!r.ok) {
+      var e = new Error('HTTP ' + r.status);
+      e.sinAccesoDrive = (r.status === 403 || r.status === 404);
+      throw e;
+    }
+    return r.json();
+  }).then(function (datos) {
+    var entradas = (datos.files || []).map(function (f) {
+      return { id: f.id, nombre: f.name,
+        esCarpeta: f.mimeType ===
+          'application/vnd.google-apps.folder',
+        size: f.size ? Number(f.size) : null,
+        modifiedTime: f.modifiedTime || null,
+        md5: f.md5Checksum || null };
+    });
+    var archivos = entradas.filter(function (e) { return !e.esCarpeta; });
+    var sub = entradas.filter(function (e) { return e.esCarpeta; });
+    var cadena = Promise.resolve(archivos);
+    sub.forEach(function (carpeta) {
+      cadena = cadena.then(function (acum) {
+        return listarCarpetaDriveApi(carpeta.id, profundidad + 1, vistos)
+          .then(function (mas) { return acum.concat(mas); });
+      });
+    });
+    return cadena;
+  });
+}
+function descargarDriveApi(a) {
+  return driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(a.id) +
+    '?alt=media&supportsAllDrives=true').then(function (r) {
+    if (!r.ok) {
+      var e = new Error('HTTP ' + r.status);
+      e.sinAccesoDrive = (r.status === 403 || r.status === 404);
+      throw e;
+    }
+    return r.arrayBuffer();
+  });
+}
+/* PRIMARIO_OV por rangos con la API: nunca baja los 87 MB completos
+   a memoria del iPhone; solo los bloques de la hoja que se procesa. */
+function fuenteDriveApi(a) {
+  return fuentePorRangos(a.size, function (offset, len) {
+    return driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(a.id) +
+      '?alt=media&supportsAllDrives=true', {
+        headers: { Range: 'bytes=' + offset + '-' +
+          (offset + len - 1) }
+      }).then(function (r) {
+        if (!r.ok && r.status !== 206)
+          throw new Error('HTTP ' + r.status +
+            ' leyendo PRIMARIO_OV por rangos');
+        return r.arrayBuffer();
+      }).then(function (ab) { return new Uint8Array(ab); });
+  });
+}
 var MENSAJE_DRIVE_IOS =
-  '<div class="aviso"><b>En iPhone la conexión automática a Drive no ' +
-  'está disponible.</b> Google no permite que la versión web lea la ' +
-  'carpeta directamente; no es un error de tu enlace ni de tu cuenta. ' +
-  'La sincronización automática de la carpeta funciona en la app ' +
-  'Android. Aquí las bases se importan desde <b>Archivos</b>: descarga ' +
-  'los Excel de la carpeta de Drive a tu iPhone y luego elige ' +
-  '<b>«Elegir archivos (Excel o SINAVE .rar/.txt)»</b> arriba.</div>';
+  '<div class="aviso"><b>Conecta tu cuenta de Google para ' +
+  'sincronizar en automático.</b> En iPhone la carpeta ya no se lee ' +
+  'por enlace: cada quien conecta su cuenta autorizada (solo ' +
+  'lectura) en <b>Importar → Sincronización automática con tu ' +
+  'cuenta de Google</b> y la app baja las bases sola al abrir. ' +
+  'Mientras tanto puedes importar desde <b>Archivos</b> con ' +
+  '<b>«Elegir archivos (Excel o SINAVE .rar/.txt)»</b>.</div>';
 var MENSAJE_DRIVE_BLOQUEADO =
   '<div class="error-drive"><b>No pude leer la carpeta.</b> Google respondió como si ' +
   'estuviera restringida. Para que la sincronización automática funcione sin cuentas, ' +
@@ -6812,6 +6999,29 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     if (el) el.remove();
   }
   var descarga;
+  if (!forzar && a.md5 && previo.md5 === a.md5 &&
+      dsActual.fuente === 'primario') {
+    resumen.sinCambios++;
+    linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) +
+      ' (no se volvió a procesar).</p>');
+    return null;
+  }
+  if (!hayPuenteDrive() && tokenDriveOAuthVigente() && a.size) {
+    /* iPhone/navegador con cuenta conectada: flujo por rangos. */
+    linea('<p class="t-detalle">Leyendo <b>' + esc(a.nombre) +
+      '</b> por rangos desde tu cuenta de Google…</p>');
+    return importarItems([{ name: a.nombre, idDrive: a.id,
+      fuente: fuenteDriveApi(a), tamano: a.size,
+      metaDrive: { md5: a.md5, modifiedTime: a.modifiedTime,
+        size: a.size } }], log).then(function (cambios) {
+      resumen.bajados++;
+      resumen.cambios += cambios;
+    }).catch(function (e) {
+      resumen.fallos++;
+      linea('<p class="alerta"><b>No bajó:</b> ' + esc(a.nombre) +
+        ' — ' + esc(e.message) + '. Sigo con los demás.</p>');
+    });
+  }
   if (window.TableroNative && window.TableroNative.driveFetchFileToCache) {
     descarga = driveNativoArgs('driveFetchFileToCache',
       [C.urlDescargaDrive(a.id),
@@ -6892,12 +7102,11 @@ function fechaArchivoSinave(nombre) {
 }
 function sincronizarDrive(salida, automatica, opciones) {
   opciones = opciones || {};
-  /* En navegador/iPhone Google no deja leer la carpeta Drive desde
-     la página (CORS): no intentar siquiera, para no mostrar un
-     error técnico crudo («Load failed» en iOS). Ahí las bases se
-     importan desde Archivos; la sincronización automática de la
-     carpeta es de la app Android. */
-  if (!(window.TableroNative && window.TableroNative.driveFetchText)) {
+  /* Android: puente nativo con enlace de carpeta. iPhone/navegador:
+     API oficial de Drive con la cuenta autorizada de cada quien
+     (OAuth, v3.6); sin token vigente no se intenta nada y se guía a
+     conectar la cuenta, sin errores técnicos crudos. */
+  if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
     if (salida && !automatica) salida.innerHTML = MENSAJE_DRIVE_IOS;
     return Promise.resolve(0);
   }
@@ -6969,7 +7178,8 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
   var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0 };
   var tiposSinaveSync = {};
-  return listarCarpetaDrive(idCarpeta).then(function (archivos) {
+  return (hayPuenteDrive() ? listarCarpetaDrive(idCarpeta)
+    : listarCarpetaDriveApi(idCarpeta)).then(function (archivos) {
     var excels = archivos.filter(function (a) {
       return soloSinave ? C.esArchivoSinave(a.nombre)
         : /\.xlsx$/i.test(a.nombre); });
@@ -7037,14 +7247,34 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           return null;
         }
         if (clasif.primarioOv) return sincronizarPrimarioOv(a, log, resumen, automatica);
-        return driveNativo('driveFetchFile', C.urlDescargaDrive(a.id)).then(function (r) {
-          if (!r.ok || !r.base64) throw new Error('HTTP ' + (r.status || '?') +
-            (r.status === 403 || r.status === 404
-              ? ' (sin acceso con enlace o archivo no disponible)' : ''));
+        var previoApi = estado.ajustes.driveArchivos[a.id] || {};
+        if (!hayPuenteDrive() && !(soloSinave && opciones.forzarSinave) &&
+            a.md5 && previoApi.md5 === a.md5 &&
+            (previoApi.esquema || 1) >= 7 &&
+            !datosNecesitanReproceso()) {
+          resumen.sinCambios++;
+          linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
+          return null;
+        }
+        var bajada = hayPuenteDrive()
+          ? driveNativo('driveFetchFile', C.urlDescargaDrive(a.id))
+              .then(function (r) {
+                if (!r.ok || !r.base64)
+                  throw new Error('HTTP ' + (r.status || '?') +
+                    (r.status === 403 || r.status === 404
+                      ? ' (sin acceso con enlace o archivo no disponible)'
+                      : ''));
+                return base64ABuffer(r.base64);
+              })
+          : descargarDriveApi(a);
+        return bajada.then(function (ab) {
           resumen.bajados++;
           var antes = log.innerHTML.length;
           return importarItems([{ name: a.nombre, idDrive: a.id,
-            arrayBuffer: base64ABuffer(r.base64) }], log,
+            arrayBuffer: ab,
+            metaDrive: { md5: a.md5 || null,
+              modifiedTime: a.modifiedTime || null,
+              size: a.size || null } }], log,
             { forzar: !!(soloSinave && opciones.forzarSinave) })
             .then(function (cambios) {
             resumen.cambios += cambios;
@@ -7099,12 +7329,15 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   }).catch(function (e) {
     if (soloSinave) _syncSinaveOk = false;
     estado.ajustes.driveUltimoError = e.bloqueoDrive
-      ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o espera el acceso con cuentas autorizadas.'
-      : e.message;
+      ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o conecta tu cuenta autorizada en la versión web.'
+      : (e.sinAccesoDrive
+        ? 'tu cuenta de Google no tiene acceso a esa carpeta; pide que te la compartan con ese correo.'
+        : e.message);
     guardarAjustes();
     log.innerHTML = e.bloqueoDrive ? MENSAJE_DRIVE_BLOQUEADO
-      : '<div class="error-drive"><b>No se pudo sincronizar:</b> ' + esc(e.message) +
-        '. Revisa tu conexión y que el enlace sea de la carpeta compartida.</div>';
+      : '<div class="error-drive"><b>No se pudo sincronizar:</b> ' +
+        esc(estado.ajustes.driveUltimoError) +
+        ' Revisa tu conexión y el enlace de la carpeta.</div>';
     return 0;
   });
 }
@@ -10692,19 +10925,84 @@ function analisisIndicadores(probables, confirmados, geo, conCoord, pend, phmr, 
 }
 
 function secImportar() {
-  var esWeb = !(window.TableroNative && window.TableroNative.driveFetchText);
+  var esWeb = !hayPuenteDrive();
   var guiaWeb = '';
   if (esWeb) {
+    var a = estado.ajustes;
+    var conectado = tokenDriveOAuthVigente();
     guiaWeb = '<div class="aviso"><b>Versión web (iPhone y navegador).</b> ' +
       (esIOS() && !esPWAInstalada()
         ? 'Para instalarla como app: toca <b>Compartir</b> en Safari y elige ' +
           '<b>«Agregar a pantalla de inicio»</b>. Quedará con su ícono VE y abrirá ' +
           'sin conexión tras la primera carga. '
         : '') +
-      '<b>En iPhone la conexión automática a Drive no está disponible:</b> ' +
-      'Google no permite que la versión web lea la carpeta directamente, ' +
-      'así que aquí no hay que pegar ningún enlace. La sincronización ' +
-      'automática de la carpeta es de la app Android.</div>' +
+      '<b>Sí hay sincronización automática:</b> cada quien conecta su ' +
+      'cuenta de Google autorizada (solo lectura) y la app baja las ' +
+      'bases sola al abrir, sin enlaces públicos. La base Dengue solo ' +
+      'llega a las cuentas con acceso a la carpeta.</div>' +
+      '<h3>Sincronización automática con tu cuenta de Google</h3>' +
+      '<p>' + (conectado
+        ? '<b>Cuenta conectada.</b> Al abrir la app se revisan las ' +
+          'carpetas y se baja lo que cambió; PRIMARIO_OV se lee por ' +
+          'rangos, sin bajarlo completo.'
+        : (a.driveOAuthConectado
+          ? 'Tu cuenta ya estaba conectada; el acceso de Google dura ' +
+            'como una hora y se renueva solo al abrir. Si Google pide ' +
+            'confirmar, toca el botón de conectar.'
+          : 'Pega el ID de cliente (se crea una sola vez, ver la guía ' +
+            'abajo), los enlaces de las carpetas y toca ' +
+            '<b>«Conectar mi cuenta de Google»</b>.')) + '</p>' +
+      (a.driveOAuthError
+        ? '<p class="alerta">' + esc(a.driveOAuthError) + '</p>' : '') +
+      '<div class="formulario">' +
+      '<label>ID de cliente OAuth de Google (aplicación web)' +
+      '<input id="drive-client-id" value="' +
+      esc(a.driveOAuthClientId || '') +
+      '" placeholder="1234567890-abc….apps.googleusercontent.com"></label>' +
+      '<label>Enlace o ID de la carpeta de bases (Excel)' +
+      '<input id="carpeta-drive" value="' + esc(a.carpetaDrive) +
+      '" placeholder="https://drive.google.com/drive/folders/…"></label>' +
+      '<label>Enlace o ID de la carpeta de descargas SINAVE (.rar/.txt)' +
+      '<input id="carpeta-sinave" value="' + esc(a.carpetaSinave || '') +
+      '" placeholder="Carpeta aparte con Dengue/Zika/Chikungunya de SINAVE"></label>' +
+      '<button class="btn" id="conectar-drive-oauth">' +
+      (conectado ? 'Reconectar mi cuenta de Google'
+        : 'Conectar mi cuenta de Google') + '</button> ' +
+      '<button class="btn" id="sincronizar-drive">Sincronizar ahora</button>' +
+      (a.driveOAuthConectado || conectado
+        ? ' <button class="btn-mini" id="desconectar-drive-oauth">' +
+          'Desconectar cuenta</button>' : '') +
+      (a.driveUltimaSync
+        ? '<p class="t-detalle">Última sincronización: ' +
+          esc(a.driveUltimaSync.slice(0, 16).replace('T', ' ')) + '</p>' : '') +
+      (a.driveUltimoError
+        ? '<p class="alerta">Último intento: ' +
+          esc(a.driveUltimoError) + '</p>' : '') +
+      '</div><div id="drive-salida"></div>' +
+      '<details><summary><b>Guía: crear el ID de cliente (una sola vez)</b></summary>' +
+      '<ol>' +
+      '<li>Entra a <b>console.cloud.google.com</b> con la cuenta de ' +
+      'trabajo y crea un proyecto (p. ej. «Vectores Estatal»).</li>' +
+      '<li>En <b>APIs y servicios → Biblioteca</b> activa ' +
+      '<b>Google Drive API</b>.</li>' +
+      '<li>En <b>Pantalla de consentimiento OAuth</b>: tipo ' +
+      '<b>Externo</b>, nombre «Vectores Estatal», y agrega como ' +
+      '<b>usuarios de prueba</b> los correos de todos los compañeros ' +
+      'que usarán iPhone (sin eso Google no los deja conectar). ' +
+      'El aviso de «app no verificada» es normal en uso interno.</li>' +
+      '<li>En <b>Credenciales → Crear credenciales → ID de cliente ' +
+      'OAuth → Aplicación web</b>. En <b>Orígenes de JavaScript ' +
+      'autorizados</b> pega <b>' + esc(location.origin) + '</b> y en ' +
+      '<b>URI de redireccionamiento autorizados</b> pega <b>' +
+      esc(redirectUriOAuth()) + '</b>.</li>' +
+      '<li>Copia el <b>ID de cliente</b> y pégalo arriba en cada ' +
+      'iPhone. Cada quien conecta su propia cuenta, que debe tener ' +
+      'acceso a las carpetas compartidas.</li>' +
+      '</ol>' +
+      '<p class="t-detalle">Sin costo: la API de Drive es gratuita ' +
+      'para este volumen. El acceso es de solo lectura y el token ' +
+      'dura como una hora; se renueva solo al abrir la app.</p></details>' +
+      '<details><summary><b>Respaldo: importar desde Archivos</b></summary>' +
       '<h3>Cómo importar las bases en iPhone</h3>' +
       '<ol>' +
       '<li>Abre la carpeta compartida en la <b>app de Google Drive</b> ' +
@@ -10718,10 +11016,7 @@ function secImportar() {
       '<li>Espera el aviso de importación terminada. Todo se procesa y ' +
       'guarda solo en tu teléfono. Para actualizar, repite con los ' +
       'archivos nuevos.</li>' +
-      '</ol>' +
-      '<p class="t-detalle">PRIMARIO_OV se lee en flujo igual que en ' +
-      'Android, pero por su tamaño conviene descargarlo e importarlo ' +
-      'con wifi y esperar a que termine el aviso de importación.</p>';
+      '</ol></details>';
   }
   var html = '<h2>Importar bases</h2>' + guiaWeb +
     '<p>Elige los Excel tal como los descargas de la plataforma. La app reconoce cada base ' +
@@ -10739,9 +11034,8 @@ function secImportar() {
     '<label class="btn grande">Elegir archivos (Excel o SINAVE .rar/.txt)' +
     '<input type="file" id="archivos" accept=".xlsx,.rar,.txt" multiple hidden></label>' +
     '<div id="import-salida"></div>' +
-    /* En iPhone/navegador no se muestran los campos de Drive: Google
-       no deja leer la carpeta desde la web y pegar el enlace solo
-       llevaba a un error. La guía de arriba es la ruta. */
+    /* Android: carpeta por enlace con puente nativo. En web la
+       sección OAuth de arriba es la ruta (v3.6). */
     (esWeb ? '' :
     '<h3>Carpeta compartida (Google Drive)</h3>' +
     '<p>Pega el enlace de la carpeta y toca <b>«Sincronizar carpeta»</b>: la app lista ' +
@@ -10938,13 +11232,43 @@ function enlazar() {
   if (archivos) archivos.onchange = function () {
     if (archivos.files.length) importarArchivos(archivos.files, $('#import-salida'));
   };
+  function guardarCamposDrive() {
+    if ($('#carpeta-drive'))
+      estado.ajustes.carpetaDrive = $('#carpeta-drive').value.trim();
+    if ($('#carpeta-sinave'))
+      estado.ajustes.carpetaSinave = $('#carpeta-sinave').value.trim();
+    if ($('#drive-client-id'))
+      estado.ajustes.driveOAuthClientId =
+        $('#drive-client-id').value.trim();
+    return guardarAjustes();
+  }
   var sd = $('#sincronizar-drive');
   if (sd) sd.onclick = function () {
-    estado.ajustes.carpetaDrive = $('#carpeta-drive').value.trim();
-    estado.ajustes.carpetaSinave = ($('#carpeta-sinave') || {}).value
-      ? $('#carpeta-sinave').value.trim() : '';
-    guardarAjustes();
-    sincronizarDrive($('#drive-salida'), false);
+    guardarCamposDrive().then(function () {
+      if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
+        if ((estado.ajustes.driveOAuthClientId || '').trim())
+          conectarDriveOAuth(false);
+        else if ($('#drive-salida'))
+          $('#drive-salida').innerHTML = MENSAJE_DRIVE_IOS;
+        return;
+      }
+      sincronizarDrive($('#drive-salida'), false);
+    });
+  };
+  var btnConectar = $('#conectar-drive-oauth');
+  if (btnConectar) btnConectar.onclick = function () {
+    guardarCamposDrive().then(function () {
+      if (!(estado.ajustes.driveOAuthClientId || '').trim()) {
+        alert('Pega primero el ID de cliente OAuth (ver la guía en ' +
+          'esta misma pantalla).');
+        return;
+      }
+      conectarDriveOAuth(false);
+    });
+  };
+  var btnDesconectar = $('#desconectar-drive-oauth');
+  if (btnDesconectar) btnDesconectar.onclick = function () {
+    desconectarDriveOAuth().then(render);
   };
   $$('.jur-check').forEach(function (chk) {
     chk.onchange = function () {
@@ -11008,12 +11332,12 @@ function enlazar() {
         btn.textContent = textoOriginal;
         if (!ok)
           alert('No se pudo generar la notificación de hoy. Revisa que ' +
-            'ya esté importada la descarga SINAVE de hoy (en iPhone se ' +
-            'importa desde Archivos, en Importar).');
+            'ya esté importada la descarga SINAVE de hoy (en iPhone ' +
+            'conecta tu cuenta en Importar o importa desde Archivos).');
       };
       var disparar = function () {
         if ((estado.ajustes.carpetaSinave || '').trim() &&
-            window.TableroNative && window.TableroNative.driveFetchText) {
+            (hayPuenteDrive() || tokenDriveOAuthVigente())) {
           sincronizarDrive(null, false,
             { forzarSinave: true, forzarNotificacion: true })
             .then(function () { terminar(_syncSinaveOk); },
@@ -11256,6 +11580,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
      nuevo y borra el valor gigante anterior. */
   guardarDatos().catch(function () { /* se reintenta al importar */ });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
+  procesarRetornoOAuth();
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
   if (vals[4]) estado.catalogoAprendido = vals[4];
@@ -11303,9 +11628,27 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     revisarPendientesRC(true);
   } else revisarPendientesRC(false);
   /* Revisión automática de la carpeta compartida al abrir (reintento
-     si la sincronización de la mañana no pudo correr). */
-  if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave)
-    setTimeout(function () { sincronizarDrive(null, true); }, 2500);
+     si la sincronización de la mañana no pudo correr). En iPhone:
+     con token vigente sincroniza; si venció y la cuenta ya estaba
+     conectada, renueva en silencio una vez por sesión (sin bucle:
+     si Google pide confirmar, se reintenta tras 12 h o con botón). */
+  if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave) {
+    if (hayPuenteDrive() || tokenDriveOAuthVigente())
+      setTimeout(function () { sincronizarDrive(null, true); }, 2500);
+    else if (estado.ajustes.driveOAuthConectado &&
+        (estado.ajustes.driveOAuthClientId || '').trim() &&
+        !_oauthRecienConectado) {
+      var falloSilencioso = 0, yaIntento = false;
+      try {
+        falloSilencioso = Number(
+          localStorage.getItem('tv-oauth-fallo') || 0);
+        yaIntento = !!sessionStorage.getItem('tv-oauth-silencioso');
+      } catch (e) {}
+      if (!yaIntento &&
+          Date.now() - falloSilencioso > 12 * 3600000)
+        setTimeout(function () { conectarDriveOAuth(true); }, 2500);
+    }
+  }
 }).catch(function (e) {
   if (MODO_SYNC_FONDO && window.TableroNative &&
       window.TableroNative.syncFondoTerminado)
