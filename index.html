@@ -4531,6 +4531,20 @@ function colorPHMR(valor, maximo, cortes) {
    notificación a la jurisdicción (FEC_NOTIF_JUR); pasado ese plazo el caso
    sale del indicador. Las bases traen fecha sin hora, así que 72 h = 3 días.
    hoyISO: fecha de corte 'YYYY-MM-DD' (por defecto hoy). */
+/* v3.11 (22/12/2026): excepción confirmada por Ruben. El folio
+   2131098 (residencia en Oaxaca, jurisdicción COSTA núm. 4,
+   notificado 2026-07-20) es el caso «muy retrasado de la juris 4»
+   que la app le mostraba como pendiente JS4 antes de la v3.10 y
+   que él cuenta dentro de sus 12 pendientes sin ningún registro.
+   Ningún campo de la base lo distingue de los demás foráneos, así
+   que entra como pendiente de JS4 por confirmación expresa suya;
+   el resto de foráneos sigue fuera. Si el caso recibe acción de
+   RC, sale solo de pendientes por la regla general. */
+var FORANEO_PENDIENTE_JS4 = '2131098';
+function esForaneoExcluido(c) {
+  return !!(c.edoRes && String(c.edoRes).trim() !== '19' &&
+    String(c.folio) !== FORANEO_PENDIENTE_JS4);
+}
 function foliosPendientes(casos, rc, jurs, hoyISO) {
   hoyISO = hoyISO || new Date().toISOString().slice(0, 10);
   var rcPorFolio = {};
@@ -4549,7 +4563,7 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
        entra al indicador: su jurisdicción es de otro estado y el
        número colisionaba con las JS de NL (11 de los 22 que salían).
        Va a su apartado, visible, sin inflar el conteo. */
-    if (c.edoRes && String(c.edoRes).trim() !== '19') {
+    if (esForaneoExcluido(c)) {
       foraneos.push({ folio: c.folio, jur: c.jur, sem: c.sem,
         diag: c.diagProbable || c.diagFinal || c.diag || '',
         colonia: c.colonia || '', municipio: c.municipio || '',
@@ -4583,6 +4597,8 @@ function foliosPendientes(casos, rc, jurs, hoyISO) {
         colonia: c.colonia || '', municipio: c.municipio || '',
         fNotif: fNotif, horas: horas, dias: dias, estado: estado,
         vencido: estado === 'vencido', porVencer: estado === 'porVencer',
+        nota: String(c.folio) === FORANEO_PENDIENTE_JS4
+          ? 'Foráneo confirmado por Ruben como pendiente JS4' : '',
         lon: c.lon != null ? c.lon : null, lat: c.lat != null ? c.lat : null });
       return;
     }
@@ -4724,7 +4740,7 @@ function atencionPorJurisdiccion(casos, rc) {
   var filas = [];
   for (var j = 1; j <= 8; j++) {
     var dj = (casos || []).filter(function (c) {
-      return c.jur === j && !(c.edoRes && String(c.edoRes).trim() !== '19'); });
+      return c.jur === j && !esForaneoExcluido(c); });
     /* Plataforma = reporte en la base Dengue o folio en descarga RC. */
     var folios = {};
     (rc || []).forEach(function (r) {
@@ -7971,7 +7987,8 @@ function etiquetaPendiente(p) {
 }
 function filaPendiente(p) {
   return { clase: p.vencido ? 'fila-vencida' : p.porVencer ? 'fila-porvencer' : '',
-    celdas: [esc(p.folio), fmt(p.jur), fmt(p.sem), esc(p.diag),
+    celdas: [esc(p.folio), fmt(p.jur), fmt(p.sem),
+      esc(p.diag) + (p.nota ? '<br><span class="t-detalle">' + esc(p.nota) + '</span>' : ''),
       esc(p.fNotif || '—'), etiquetaPendiente(p)] };
 }
 function nombreJur(id) {
