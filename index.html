@@ -23,6 +23,7 @@ h3{font-size:16px;margin:22px 0 8px}
 .t-valor{font-size:26px;font-weight:700;margin:4px 0 2px}
 .t-detalle{font-size:13px;color:var(--gris)}
 .tabla-wrap{overflow-x:auto;background:#fff;border:1px solid var(--borde);border-radius:12px}
+.tabla-wrap tr.fila-total td{background:#17323a;color:#fff}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
 th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #edf2f2;white-space:nowrap}
 th{background:#eef5f5;color:var(--teal-osc)}
@@ -3833,6 +3834,7 @@ function procDengue(libro) {
       fSintomas: fechaISO(campo(o, ['FEC_INI_SIGNOS_SINT'])),
       fNotif: fechaISO(campo(o, ['FEC_NOTIF_JUR'])),
       fCaptura: fechaISO(campo(o, ['FEC_CAPTURA'])),
+      fDefuncion: fechaISO(campo(o, ['FEC_DEFUNCION'])),
       estatus: texto(campo(o, ['ESTATUS_CASO'])),
       
       enPlataforma: !!(texto(campo(o, ['Clave'])) ||
@@ -3849,7 +3851,7 @@ function procDengue(libro) {
 var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_EDO_RES','DES_EDO_RES','CVE_JUR_RES',
   'DES_JUR_RES','DES_MPO_RES','IDE_COL','DES_DIAG_PROBABLE',
   'DES_DIAG_FINAL','FEC_INI_SIGNOS_SINT','FEC_NOTIF_JUR','FEC_CAPTURA',
-  'ESTATUS_CASO'];
+  'FEC_DEFUNCION','ESTATUS_CASO'];
 function tipoSinave(nombre) {
   var n = norm(nombre);
   if (/CHIKUNGUNYA|CHIKV/.test(n)) return { tipo: 'chikungunya', padecimiento: 'Chikungunya' };
@@ -3899,6 +3901,7 @@ function procesarSinaveTexto(textoArchivo, nombreArchivo) {
       fSintomas: fechaISO(val(partes, 'FEC_INI_SIGNOS_SINT')),
       fNotif: fechaISO(val(partes, 'FEC_NOTIF_JUR')),
       fCaptura: fechaISO(val(partes, 'FEC_CAPTURA')),
+      fDefuncion: fechaISO(val(partes, 'FEC_DEFUNCION')),
       estatus: val(partes, 'ESTATUS_CASO'),
       
       enPlataforma: false, casaCasoPlat: '', fRociadoPlat: null,
@@ -5278,6 +5281,99 @@ function textoNotificacionSinaveGeneral(resumen) {
     nuevos: n.total, confirmados: c.total, detalle: detalle };
 }
 
+function fechaMenosDias(iso, dias) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  if (!m) return iso || '';
+  var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  d.setUTCDate(d.getUTCDate() - dias);
+  return d.toISOString().slice(0, 10);
+}
+function categoriaDiagDengue(d) {
+  var n = norm(d || '');
+  if (/CON SIGNOS DE ALARMA|DCSA/.test(n)) return 'dcsa';
+  if (/GRAVE/.test(n) && !/NO GRAVE/.test(n)) return 'dg';
+  if (/NO GRAVE|DNG/.test(n)) return 'dng';
+  return 'otro';
+}
+function reporteCasosDia(casos, fechaDescarga) {
+  fechaDescarga = fechaDescarga || fechaHoyLocal();
+  var fechaCaptura = fechaMenosDias(fechaDescarga, 1);
+  var filas = [];
+  for (var j = 1; j <= 8; j++)
+    filas.push({ jur: j,
+      probables: { dng: 0, dcsa: 0, dg: 0, total: 0 },
+      confirmados: { dng: 0, dcsa: 0, dg: 0, total: 0 },
+      defunciones: 0 });
+  var r = { fechaDescarga: fechaDescarga, fechaCaptura: fechaCaptura,
+    probables: 0, confirmados: 0, autoctonos: 0, foraneos: 0,
+    defunciones: 0, filas: filas,
+    totProbables: { dng: 0, dcsa: 0, dg: 0, total: 0 },
+    totConfirmados: { dng: 0, dcsa: 0, dg: 0, total: 0 } };
+  (casos || []).forEach(function (c) {
+    var p = norm(c.padecimiento || 'Dengue');
+    if (/ZIKA|CHIK/.test(p)) return;
+    var fila = (c.jur >= 1 && c.jur <= 8) ? filas[c.jur - 1] : null;
+    if ((c.fCaptura || c.fNotif) === fechaCaptura) {
+      var catP = categoriaDiagDengue(c.diagProbable);
+      r.probables++; r.totProbables.total++;
+      if (catP !== 'otro') r.totProbables[catP]++;
+      if (fila) { fila.probables.total++;
+        if (catP !== 'otro') fila.probables[catP]++; }
+    }
+    if (esConfirmadoFinal(c)) {
+      var catC = categoriaDiagDengue(c.diagFinal);
+      r.confirmados++; r.totConfirmados.total++;
+      if (catC !== 'otro') r.totConfirmados[catC]++;
+      if (fila) { fila.confirmados.total++;
+        if (catC !== 'otro') fila.confirmados[catC]++; }
+      var edo = String(c.edoRes == null ? '' : c.edoRes).trim();
+      if (edo === '19' || /NUEVO LEON/.test(norm(c.desEdoRes || '')))
+        r.autoctonos++;
+      else r.foraneos++;
+      if (c.fDefuncion) {
+        r.defunciones++;
+        if (fila) fila.defunciones++;
+      }
+    }
+  });
+  return r;
+}
+function pluralCasos(n, singular, plural) {
+  return n + ' ' + (n === 1 ? singular : plural);
+}
+
+function textoCasosHoy(reporte, extra) {
+  reporte = reporte || reporteCasosDia([]);
+  var cuerpo = 'Buenos días. Casos de hoy: ' +
+    pluralCasos(reporte.probables, 'probable', 'probables') + ' · ' +
+    pluralCasos(reporte.autoctonos, 'confirmado autóctono',
+      'confirmados autóctonos') + ' · ' +
+    pluralCasos(reporte.foraneos, 'confirmado foráneo',
+      'confirmados foráneos');
+  if (extra && (extra.pendientes != null || extra.caducan != null)) {
+    var partes = [];
+    if (extra.pendientes != null)
+      partes.push('Pendientes de rociado: ' + extra.pendientes);
+    if (extra.caducan != null)
+      partes.push('Insumos por caducar: ' + extra.caducan);
+    cuerpo += '\n' + partes.join(' · ');
+  }
+  return { titulo: 'Vectores Estatal', cuerpo: cuerpo,
+    probables: reporte.probables, confirmados: reporte.confirmados,
+    autoctonos: reporte.autoctonos, foraneos: reporte.foraneos,
+    defunciones: reporte.defunciones,
+    nuevos: reporte.probables, detalle: [] };
+}
+function textoMensajeCasosHoy(reporte) {
+  reporte = reporte || reporteCasosDia([]);
+  return 'Buenos días, adjunto los casos de hoy:\n' +
+    '- ' + pluralCasos(reporte.probables, 'probable', 'probables') + '\n' +
+    '- ' + pluralCasos(reporte.autoctonos, 'confirmado autóctono',
+      'confirmados autóctonos') + '\n' +
+    '- ' + pluralCasos(reporte.foraneos, 'confirmado foráneo',
+      'confirmados foráneos');
+}
+
 var SINAVE_HORAS_INTENTO_MIN = [6 * 60, 6 * 60 + 30, 7 * 60];
 function sinaveDescargaListaParaAvisar(d) {
   d = d || {};
@@ -5324,6 +5420,10 @@ C.esConfirmadoFinal = esConfirmadoFinal;
 C.cambiosSinave = cambiosSinave;
 C.resumenCambiosSinave = resumenCambiosSinave;
 C.textoNotificacionSinaveGeneral = textoNotificacionSinaveGeneral;
+C.reporteCasosDia = reporteCasosDia;
+C.textoCasosHoy = textoCasosHoy;
+C.textoMensajeCasosHoy = textoMensajeCasosHoy;
+C.fechaMenosDias = fechaMenosDias;
 C.sinaveDescargaListaParaAvisar = sinaveDescargaListaParaAvisar;
 C.SINAVE_HORAS_INTENTO_MIN = SINAVE_HORAS_INTENTO_MIN;
 C.clasificarDiagFinal = clasificarDiagFinal;
@@ -6298,6 +6398,11 @@ function mostrarAvisoFlotante(texto, fecha) {
     return '<div class="aviso-detalle"><span>' + esc(d.nombre) +
       '</span><b>' + esc(partes.join(' \u00b7 ')) + '</b></div>';
   }).join('');
+  if (!detalle && texto.autoctonos != null)
+    detalle = '<div class="aviso-detalle"><span>Autóctonos</span>' +
+      '<b>' + texto.autoctonos + '</b></div>' +
+      '<div class="aviso-detalle"><span>Foráneos</span>' +
+      '<b>' + (texto.foraneos || 0) + '</b></div>';
   if (!detalle)
     detalle = '<div class="aviso-detalle"><span>Estado</span>' +
       '<b>Sin movimiento hoy</b></div>';
@@ -6306,8 +6411,9 @@ function mostrarAvisoFlotante(texto, fecha) {
     (fecha ? '<small>' + esc(fechaCorta(fecha)) + '</small>' : '') +
     '</div>' +
     '<div class="aviso-cifras">' +
-      '<div class="aviso-cifra"><strong>' + (texto.nuevos || 0) +
-        '</strong><span>Nuevos</span></div>' +
+      '<div class="aviso-cifra"><strong>' +
+        (texto.probables != null ? texto.probables : (texto.nuevos || 0)) +
+        '</strong><span>Probables</span></div>' +
       '<div class="aviso-cifra confirmados"><strong>' +
         (texto.confirmados || 0) +
         '</strong><span>Confirmados</span></div>' +
@@ -6354,21 +6460,20 @@ function esPWAInstalada() {
   return window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true;
 }
+
+function reporteCasosActual() {
+  var casos = regsRecientes('sinaveDengue').length
+    ? regsRecientes('sinaveDengue') : regsRecientes('dengue');
+  return C.reporteCasosDia(casos,
+    estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal());
+}
 function resumenDiario() {
   
   var jurs = estado.ajustes.jurs;
-  var sinave = C.resumenSinaveEstatalDia(casosSinaveRecientes());
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'), jurs);
-  var alertas = alertasActuales(90).length;
-  return 'SINAVE estatal hoy: ' + sinave.total +
-    ' (Dengue ' + sinave.porPadecimiento.Dengue.total +
-    ' · Zika ' + sinave.porPadecimiento.Zika.total +
-    ' · Chikungunya ' + sinave.porPadecimiento.Chikungunya.total + ')' +
-    ' · Pendientes de rociado en tus jurisdicciones (sin ningún reporte): ' + pend.pendientes.length +
-    ' (' + pend.vencidos.length + ' pasaron 72 h sin reporte, ' +
-    pend.porVencer.length + ' por cumplirlas; los trabajados fuera de 72 h ' +
-    'ya tienen rociado y no cuentan) · Insumos por caducar ' +
-    '(90 días): ' + alertas;
+  return C.textoCasosHoy(reporteCasosActual(),
+    { pendientes: pend.pendientes.length,
+      caducan: alertasActuales(90).length }).cuerpo;
 }
 
 function revisarPendientesRC(forzar) {
@@ -6664,8 +6769,13 @@ function notificarResumenSinaveDiario(forzar) {
   var confirmados = usarUltimo ? (ultimo.confirmados || [])
     : pend.confirmados;
   _resumenSinaveEnCurso = true;
-  var texto = C.textoNotificacionSinaveGeneral(
-    C.resumenCambiosSinave(nuevos, confirmados));
+  var pendNotif = C.foliosPendientes(
+    C.casosParaPendientes(regsRecientes('dengue'),
+      regsRecientes('sinaveDengue')),
+    regsRecientes('rc'), estado.ajustes.jurs);
+  var texto = C.textoCasosHoy(reporteCasosActual(),
+    { pendientes: pendNotif.pendientes.length,
+      caducan: alertasActuales(90).length });
   notificar(texto.titulo, texto.cuerpo, 10);
   marcarAvisoSinaveNativo(hoy);
   actualizarWidgetSinave(nuevos, confirmados,
@@ -6727,7 +6837,7 @@ function importarItems(items, salida, opciones) {
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (!opciones.forzar && file.idDrive && entradaDrive &&
             entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 9 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 10 && !datosNecesitanReproceso()) {
           if (C.esArchivoSinave(file.name)) sinaveSinCambios = true;
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
@@ -6829,7 +6939,7 @@ function importarItems(items, salida, opciones) {
         if (file.idDrive) {
           var metaImp = file.metaDrive || {};
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 9,
+            { nombre: file.name, hash: paquete.hash, esquema: 10,
               md5: metaImp.md5 || null,
               modifiedTime: metaImp.modifiedTime || null,
               size: metaImp.size || null,
@@ -6842,7 +6952,7 @@ function importarItems(items, salida, opciones) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 9;
+    if (cambios) estado.ajustes.esquemaImportacion = 10;
     importarItems.ultimoSinaveOk =
       (sinaveImportado || sinaveSinCambios) && !erroresSinave;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
@@ -7469,7 +7579,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         var previoApi = estado.ajustes.driveArchivos[a.id] || {};
         if (!hayPuenteDrive() && !(soloSinave && opciones.forzarSinave) &&
             a.md5 && previoApi.md5 === a.md5 &&
-            (previoApi.esquema || 1) >= 9 &&
+            (previoApi.esquema || 1) >= 10 &&
             !datosNecesitanReproceso()) {
           resumen.sinCambios++;
           linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
@@ -8533,20 +8643,7 @@ function bloqueVistazo() {
     '<div id="buscar-folio-resultado"></div></div>';
 }
 function textoResumenCompartir() {
-  var v = resumenSinaveVistazo();
-  var pend = pendActual(estado.ajustes.jurs);
-  var detalle = ['Dengue', 'Zika', 'Chikungunya'].map(function (pad) {
-    var n = v.resumen.nuevos.porPadecimiento[pad].total;
-    var c = v.resumen.confirmados.porPadecimiento[pad].total;
-    return (n || c) ? pad + ': ' + n + ' nuevos · ' + c + ' confirmados'
-      : null;
-  }).filter(Boolean).join(' · ');
-  return C.textoResumenDia({ fecha: C.fechaHoyLocal(),
-    nuevos: v.resumen.nuevos.total,
-    confirmados: v.resumen.confirmados.total,
-    detallePadecimiento: detalle,
-    pendientes: pend.pendientes.length, vencidos: pend.vencidos.length,
-    caducan: alertasActuales(90).length });
+  return C.textoMensajeCasosHoy(reporteCasosActual());
 }
 function compartirResumenDia() {
   var texto = textoResumenCompartir();
@@ -10305,6 +10402,174 @@ function descargarKMLAcciones(clave, titulo, visibles, color, series) {
 }
 
 
+
+
+function bloqueTablaCasosHoy() {
+  var r = reporteCasosActual();
+  function filasDiag(clave) {
+    var filas = r.filas.map(function (f) {
+      var d = f[clave];
+      return ['JS' + f.jur, fmt(d.dng), fmt(d.dcsa), fmt(d.dg),
+        '<b>' + fmt(d.total) + '</b>'];
+    });
+    var t = clave === 'probables' ? r.totProbables : r.totConfirmados;
+    filas.push({ clase: 'fila-total', celdas: ['<b>Total</b>',
+      '<b>' + fmt(t.dng) + '</b>', '<b>' + fmt(t.dcsa) + '</b>',
+      '<b>' + fmt(t.dg) + '</b>', '<b>' + fmt(t.total) + '</b>'] });
+    return filas;
+  }
+  var enc = ['Jurisdicción', 'Dengue no grave', 'Con signos de alarma',
+    'Dengue grave', 'Total'];
+  return '<div class="tarjeta tabla-casos-hoy">' +
+    '<div class="t-titulo">Casos de hoy · tabla para compartir</div>' +
+    '<p class="t-detalle">Probables capturados el ' +
+    esc(r.fechaCaptura) + ' · confirmados acumulados (' +
+    fmt(r.autoctonos) + ' autóctonos · ' + fmt(r.foraneos) +
+    ' foráneos) · defunciones ' + fmt(r.defunciones) + '.</p>' +
+    '<h3>Casos probables · ' + fmt(r.probables) + '</h3>' +
+    tabla(enc, filasDiag('probables')) +
+    '<h3>Casos confirmados · ' + fmt(r.confirmados) + '</h3>' +
+    tabla(enc, filasDiag('confirmados')) +
+    '<h3>Defunciones · ' + fmt(r.defunciones) + '</h3>' +
+    tabla(['Jurisdicción', 'Defunciones'],
+      r.filas.map(function (f) {
+        return ['JS' + f.jur, fmt(f.defunciones)];
+      }).concat([{ clase: 'fila-total',
+        celdas: ['<b>Total</b>', '<b>' + fmt(r.defunciones) + '</b>'] }])) +
+    '<p><button class="btn" id="descargar-tabla-casos">' +
+    'Descargar tabla (imagen)</button> ' +
+    '<button class="btn" id="compartir-tabla-casos">' +
+    'Compartir tabla y mensaje</button></p></div>';
+}
+function dibujarTablaCasosHoy(r) {
+  var W = 1400, filaH = 62, cabH = 92, tituloH = 120, gap = 46;
+  var bloques = [
+    { titulo: 'Casos Probables', total: r.probables, color: '#b7d7a8',
+      clave: 'probables' },
+    { titulo: 'Casos Confirmados', total: r.confirmados,
+      color: '#f2c49b', clave: 'confirmados' },
+    { titulo: 'Defunciones', total: r.defunciones, color: '#e5a3a3',
+      clave: 'defunciones' }];
+  var H = tituloH + gap;
+  bloques.forEach(function () { H += cabH + filaH * 10 + gap; });
+  var c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  var ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#095a62'; ctx.fillRect(0, 0, W, tituloH);
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
+  ctx.font = 'bold 48px sans-serif';
+  ctx.fillText('Vectores Estatal · Casos de hoy', 44, 58);
+  ctx.font = '32px sans-serif';
+  ctx.fillText('Probables capturados el ' + r.fechaCaptura +
+    ' · descarga ' + r.fechaDescarga, 44, 102);
+  var x0 = 44, ancho = W - 88;
+  var cols = [0.24, 0.22, 0.26, 0.16, 0.12];
+  var y = tituloH + gap;
+  bloques.forEach(function (b) {
+    ctx.fillStyle = b.color; ctx.fillRect(x0, y, ancho, cabH);
+    ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 2;
+    ctx.strokeRect(x0, y, ancho, cabH);
+    ctx.fillStyle = '#17323a'; ctx.font = 'bold 46px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(b.titulo, x0 + 24, y + 62);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(b.total), x0 + ancho - 24, y + 62);
+    y += cabH;
+    var encabezados = b.clave === 'defunciones'
+      ? ['Jurisdicción', 'Defunciones']
+      : ['Jurisdicción', 'No grave', 'Signos de alarma',
+         'Grave', 'Total'];
+    var anchos = b.clave === 'defunciones'
+      ? [0.6, 0.4] : cols;
+    function dibujarFila(celdas, esCab, esTotal, fondo) {
+      if (fondo) { ctx.fillStyle = fondo;
+        ctx.fillRect(x0, y, ancho, filaH); }
+      ctx.strokeStyle = '#9db3ba'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0, y, ancho, filaH);
+      var x = x0;
+      celdas.forEach(function (celda, i) {
+        var w = ancho * anchos[i];
+        ctx.strokeRect(x, y, w, filaH);
+        ctx.fillStyle = (esCab || esTotal) ? '#ffffff' : '#17323a';
+        ctx.font = (esCab || esTotal ? 'bold ' : '') + '32px sans-serif';
+        ctx.textAlign = i === 0 ? 'left' : 'center';
+        ctx.fillText(String(celda),
+          i === 0 ? x + 20 : x + w / 2, y + 42);
+        x += w;
+      });
+      y += filaH;
+    }
+    dibujarFila(encabezados, true, false, '#17323a');
+    r.filas.forEach(function (f) {
+      if (b.clave === 'defunciones')
+        dibujarFila(['JS' + f.jur, f.defunciones], false, false,
+          f.jur % 2 ? '#f4f7f7' : '#ffffff');
+      else {
+        var d = f[b.clave];
+        dibujarFila(['JS' + f.jur, d.dng, d.dcsa, d.dg, d.total],
+          false, false, f.jur % 2 ? '#f4f7f7' : '#ffffff');
+      }
+    });
+    if (b.clave === 'defunciones')
+      dibujarFila(['Total general', r.defunciones], false, true, '#17323a');
+    else {
+      var t = b.clave === 'probables'
+        ? r.totProbables : r.totConfirmados;
+      dibujarFila(['Total general', t.dng, t.dcsa, t.dg, t.total],
+        false, true, '#17323a');
+    }
+    y += gap;
+  });
+  return c;
+}
+function nombreTablaCasos(r) {
+  return 'casos-hoy-' + r.fechaDescarga + '.png';
+}
+function descargarTablaCasosHoy() {
+  var r = reporteCasosActual();
+  var dataUrl = dibujarTablaCasosHoy(r).toDataURL('image/png');
+  if (window.TableroNative && window.TableroNative.guardarImagen) {
+    var resp = window.TableroNative.guardarImagen(
+      dataUrl.split(',')[1], nombreTablaCasos(r));
+    alert(resp || 'Imagen guardada en la galería (Pictures/VectoresEstatal).');
+    return;
+  }
+  var a = document.createElement('a');
+  a.href = dataUrl; a.download = nombreTablaCasos(r);
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function compartirTablaCasosHoy() {
+  var r = reporteCasosActual();
+  var texto = C.textoMensajeCasosHoy(r);
+  var canvas = dibujarTablaCasosHoy(r);
+  var dataUrl = canvas.toDataURL('image/png');
+  if (window.TableroNative && window.TableroNative.compartirImagen) {
+    var resp = window.TableroNative.compartirImagen(
+      dataUrl.split(',')[1], nombreTablaCasos(r), texto);
+    if (resp && /^No se pudo/.test(resp)) alert(resp);
+    return;
+  }
+  if (navigator.share && canvas.toBlob) {
+    canvas.toBlob(function (blob) {
+      var archivo = new File([blob], nombreTablaCasos(r),
+        { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        navigator.share({ files: [archivo], text: texto })
+          .catch(function () {  });
+      } else {
+        descargarTablaCasosHoy();
+        window.open('https://wa.me/?text=' + encodeURIComponent(texto),
+          '_blank', 'noopener');
+      }
+    }, 'image/png');
+    return;
+  }
+  descargarTablaCasosHoy();
+  window.open('https://wa.me/?text=' + encodeURIComponent(texto),
+    '_blank', 'noopener');
+}
+
 function secSinave() {
   var jurs = jursActivas();
   var grupos = [
@@ -10345,6 +10610,7 @@ function secSinave() {
       'diagnóstico final confirmado en la última descarga · ' +
       detPad(resumen.confirmados)) +
     '</div>' +
+    bloqueTablaCasosHoy() +
     '<p class="t-detalle">Abajo, los casos por padecimiento según ' +
     esc(alcance) + ', por su fecha de notificación. Solo información ' +
     'operativa: folio, jurisdicción, municipio, colonia, diagnóstico ' +
@@ -12975,6 +13241,10 @@ function enlazar() {
     if (window.TableroNative && window.TableroNative.setMorningSync)
       window.TableroNative.setMorningSync(syncManana.checked);
   };
+  var btnDescTabla = $('#descargar-tabla-casos');
+  if (btnDescTabla) btnDescTabla.onclick = descargarTablaCasosHoy;
+  var btnCompTabla = $('#compartir-tabla-casos');
+  if (btnCompTabla) btnCompTabla.onclick = compartirTablaCasosHoy;
   $$('.ver-notif-sinave').forEach(function (btn) {
     btn.onclick = function () {
       if (!estado.ajustes.notificaciones) {
