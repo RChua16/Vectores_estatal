@@ -1,6 +1,6 @@
-/* Vectores Estatal PWA v3.20 */
-var CACHE = 'vectores-estatal-v3.20';
-var SHELL = ['./', 'index.html', 'manifest.webmanifest',
+/* Vectores Estatal PWA v3.21 */
+var CACHE = 'vectores-estatal-v3.21';
+var SHELL = ['./', 'index.html', 'datos.js', 'manifest.webmanifest',
              'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
