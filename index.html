@@ -3707,7 +3707,7 @@ function hojaPorNombre(libro, nombres) {
 function texto(v) { return v == null ? '' : String(v).trim(); }
 
 function codigoDe(v) {
-  var m = texto(v).match(/^(\d+)\s/);
+  var m = texto(v).match(/^(\d{3,4})(?=\s|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])/);
   return m ? m[1] : '';
 }
 
@@ -4036,7 +4036,14 @@ function procEntomologico(libro) {
       tipoEstudio: texto(campo(o, ['Tipo de Estudio'])),
       jur: jur(campo(o, ['Jurisdiccion'])),
       municipio: texto(campo(o, ['Municipio'])).replace(/^\d+\s*/, ''),
+      municipioClave: codigoDe(campo(o, ['Municipio'])),
       localidad: texto(campo(o, ['Localidad'])).replace(/^\d+\s*/, ''),
+      localidadClave: codigoDe(campo(o, ['Localidad'])),
+      
+      clave: texto(campo(o, ['clave', 'Clave'])).replace(/\D/g, ''),
+      manzanasExploradas: texto(campo(o, ['Manzanas exploradas']))
+        .split(/[;,\s]+/).map(function (x) { return x.replace(/\D/g, ''); })
+        .filter(Boolean),
       sector: texto(campo(o, ['Sector'])),
       fecha: fechaISO(campo(o, ['Fecha de Inicio'])),
       rfcOperador: rfcOperador(campo(o, ['Entomologo'])),
@@ -6695,7 +6702,7 @@ function importarItems(items, salida, opciones) {
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (!opciones.forzar && file.idDrive && entradaDrive &&
             entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 8 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 9 && !datosNecesitanReproceso()) {
           if (C.esArchivoSinave(file.name)) sinaveSinCambios = true;
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
@@ -6797,7 +6804,7 @@ function importarItems(items, salida, opciones) {
         if (file.idDrive) {
           var metaImp = file.metaDrive || {};
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 8,
+            { nombre: file.name, hash: paquete.hash, esquema: 9,
               md5: metaImp.md5 || null,
               modifiedTime: metaImp.modifiedTime || null,
               size: metaImp.size || null,
@@ -6810,7 +6817,7 @@ function importarItems(items, salida, opciones) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 8;
+    if (cambios) estado.ajustes.esquemaImportacion = 9;
     importarItems.ultimoSinaveOk =
       (sinaveImportado || sinaveSinCambios) && !erroresSinave;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
@@ -6857,6 +6864,10 @@ function datosNecesitanReproceso() {
         falta = true;
       if (tiposRfc.indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('rfcOperador' in r); }))
+        falta = true;
+      
+      if (tipo === 'entomologico' &&
+          regsAnio.some(function (r) { return !('manzanasExploradas' in r); }))
         falta = true;
       
       if (['nebulizacion', 'rc', 'ri', 'larvario'].indexOf(tipo) >= 0 &&
@@ -7433,7 +7444,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         var previoApi = estado.ajustes.driveArchivos[a.id] || {};
         if (!hayPuenteDrive() && !(soloSinave && opciones.forzarSinave) &&
             a.md5 && previoApi.md5 === a.md5 &&
-            (previoApi.esquema || 1) >= 8 &&
+            (previoApi.esquema || 1) >= 9 &&
             !datosNecesitanReproceso()) {
           resumen.sinCambios++;
           linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
@@ -9810,7 +9821,8 @@ function zonasSinCubrir(visibles) {
   return salida;
 }
 
-function bloqueMapaAcciones(clave, titulo, puntos, color) {
+function bloqueMapaAcciones(clave, titulo, puntos, color, opciones) {
+  opciones = opciones || {};
   var f = filtroAcciones[clave] || (filtroAcciones[clave] = {});
   var municipios = {}, semanas = {};
   puntos.forEach(function (p) {
@@ -9823,12 +9835,40 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
   if (f.semana && listaSem.indexOf(+f.semana) < 0) f.semana = '';
   
   if (f.acumulado == null) f.acumulado = true;
+  
+  var series = opciones.series || [];
+  if (!f.series) f.series = {};
+  series.forEach(function (serie) {
+    if (f.series[serie.id] == null) f.series[serie.id] = true;
+  });
   var visibles = puntos.filter(function (p) {
     return (p.lon != null && p.lat != null || p.geo) &&
+      (!p.serie || f.series[p.serie] !== false) &&
       (!f.municipio || p.municipio === f.municipio) &&
       (!f.semana || (f.acumulado ? +p.sem <= +f.semana
         : +p.sem === +f.semana));
   });
+  var leyendaSeries = '';
+  if (series.length) {
+    leyendaSeries = '<span style="display:inline-flex;gap:12px;flex-wrap:wrap">' +
+      series.map(function (serie) {
+        var deSerie = visibles.filter(function (p) {
+          return p.serie === serie.id; });
+        var estudios = {};
+        deSerie.forEach(function (p) {
+          if (p.estudioId != null) estudios[p.estudioId] = true; });
+        var muestra = serie.rayado
+          ? 'background:repeating-linear-gradient(45deg,' + serie.color +
+            ' 0 3px,#fff 3px 6px);border:2px dashed ' + serie.color
+          : 'background:' + serie.color + ';border:2px solid ' + serie.color;
+        return '<label><input type="checkbox" data-serie-accion="' + clave +
+          ':' + serie.id + '"' + (f.series[serie.id] ? ' checked' : '') +
+          '> <span style="display:inline-block;width:16px;height:12px;' +
+          'vertical-align:-1px;border-radius:2px;' + muestra + '"></span> ' +
+          esc(serie.nombre) + ' (' + fmt(Object.keys(estudios).length) +
+          ' estudios · ' + fmt(deSerie.length) + ' manzanas/sectores)</label>';
+      }).join('') + '</span>';
+  }
   
   var vinculadas = { manzana: 0, sector: 0, circulo: 0 };
   visibles.forEach(function (p) {
@@ -9850,6 +9890,18 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
     ' %) · manzanas ' + fmt(nMzTrab) + '/' + fmt(tot.manzanas) +
     ' (' + (tot.manzanas ? fmt(nMzTrab / tot.manzanas * 100, 1) : '0') +
     ' %).';
+  if (series.length) {
+    cobertura += ' Por tipo: ' + series.map(function (serie) {
+      var trabSerie = sectoresTrabajados(visibles.filter(function (p) {
+        return p.serie === serie.id; }));
+      var secSerie = Object.keys(trabSerie.sectores).length;
+      var mzSerie = Object.keys(trabSerie.manzanas).length;
+      return serie.nombre.toLowerCase() + ' sectores ' + fmt(secSerie) +
+        ' (' + (tot.sectores ? fmt(secSerie / tot.sectores * 100, 1) : '0') +
+        ' %) · manzanas ' + fmt(mzSerie) + ' (' +
+        (tot.manzanas ? fmt(mzSerie / tot.manzanas * 100, 1) : '0') + ' %)';
+    }).join('; ') + '.';
+  }
   f._sinCubrir = f.sinCubrir ? zonasSinCubrir(visibles) : [];
   var html = '<h3>Mapa de acciones: ' + esc(titulo) + '</h3>' +
     '<div class="controles">' +
@@ -9890,7 +9942,7 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
     (f.sinCubrir ? ' En rojo punteado: ' + fmt(f._sinCubrir.length) +
       ' sectores con casos o PHMR alto sin acción registrada.' : '') +
     '</span>' +
-    controlesCapasZoom(clave, f) + '</div>' +
+    leyendaSeries + controlesCapasZoom(clave, f) + '</div>' +
     '<canvas id="mapa-acciones-' + clave + '" class="mapa-acciones"></canvas>' +
     '<p>' + botonDescargaGrafica('mapa-acciones-' + clave,
       'Mapa de acciones: ' + titulo) +
@@ -9899,18 +9951,21 @@ function bloqueMapaAcciones(clave, titulo, puntos, color) {
   setTimeout(function () {
     var bk = document.querySelector('[data-kml-acciones="' + clave + '"]');
     if (bk) bk.onclick = function () {
-      descargarKMLAcciones(clave, titulo, visibles, color);
+      descargarKMLAcciones(clave, titulo, visibles, color, series);
     };
   }, 40);
   setTimeout(function () {
-    dibujarMapaAcciones(clave, visibles, color);
+    dibujarMapaAcciones(clave, visibles, color, series);
   }, 30);
   return html;
 }
-function dibujarMapaAcciones(clave, puntos, color) {
+function dibujarMapaAcciones(clave, puntos, color, series) {
+  series = series || [];
+  var seriePorId = {};
+  series.forEach(function (serie) { seriePorId[serie.id] = serie; });
   var canvas = $('#mapa-acciones-' + clave);
   if (!canvas) return;
-  canvas._redibujar = function () { dibujarMapaAcciones(clave, puntos, color); };
+  canvas._redibujar = function () { dibujarMapaAcciones(clave, puntos, color, series); };
   var jurs = jursActivas();
   var f = filtroAcciones[clave] || {};
   var dpr = window.devicePixelRatio || 1;
@@ -9938,7 +9993,7 @@ function dibujarMapaAcciones(clave, puntos, color) {
   function Y(lat) { return h / 2 - (lat - cy) * escala; }
   canvas._proj = { escala: escala, cx: cx, cy: cy, w: w, h: h };
   enlazarZoomMapa(canvas, f, function () {
-    dibujarMapaAcciones(clave, puntos, color); });
+    dibujarMapaAcciones(clave, puntos, color, series); });
   if (f.capaBase) dibujarTilesBase(ctx, X, Y, escala, w, h);
   var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
     '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
@@ -9968,8 +10023,9 @@ function dibujarMapaAcciones(clave, puntos, color) {
   var sinVinculo = [];
   puntos.forEach(function (p) {
     if (p.geo && p.geo.poligono) {
-      var k = p.geo.nivel + ':' + p.geo.clave;
-      if (!porPoligono[k]) porPoligono[k] = { geo: p.geo, n: 0 };
+      var k = (p.serie || '') + '|' + p.geo.nivel + ':' + p.geo.clave;
+      if (!porPoligono[k]) porPoligono[k] = { geo: p.geo, n: 0,
+        serie: seriePorId[p.serie] || null };
       porPoligono[k].n++;
       if (porPoligono[k].n > maxPol) maxPol = porPoligono[k].n;
     } else if (p.lon != null) sinVinculo.push(p);
@@ -9989,13 +10045,33 @@ function dibujarMapaAcciones(clave, puntos, color) {
     var item = porPoligono[k], pol = item.geo.poligono;
     if (pol.bbox && (pol.bbox[2] < vistaLon0 || pol.bbox[0] > vistaLon1 ||
         pol.bbox[3] < vistaLat0 || pol.bbox[1] > vistaLat1)) return;
+    var colorSerie = item.serie ? item.serie.color : color;
     trazarManzana(ctx, X, Y, pol);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.28 + 0.5 * Math.min(1,
-      Math.sqrt(item.n) / Math.sqrt(Math.max(1, maxPol)));
+    ctx.fillStyle = colorSerie;
+    ctx.globalAlpha = (item.serie && item.serie.rayado ? 0.16 : 0.28) +
+      0.5 * Math.min(1, Math.sqrt(item.n) / Math.sqrt(Math.max(1, maxPol)));
     ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = color; ctx.lineWidth = item.geo.nivel === 'sector' ? 1.6 : 1;
-    ctx.stroke();
+    if (item.serie && item.serie.rayado) {
+      
+      ctx.save(); ctx.clip();
+      ctx.strokeStyle = colorSerie; ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.85;
+      var bx0 = X(pol.bbox ? pol.bbox[0] : pol.centro[0]);
+      var bx1 = X(pol.bbox ? pol.bbox[2] : pol.centro[0]);
+      var by0 = Y(pol.bbox ? pol.bbox[3] : pol.centro[1]);
+      var by1 = Y(pol.bbox ? pol.bbox[1] : pol.centro[1]);
+      var alto = Math.max(4, by1 - by0);
+      for (var rx = bx0 - alto; rx < bx1; rx += 6) {
+        ctx.beginPath(); ctx.moveTo(rx, by1);
+        ctx.lineTo(rx + alto, by0); ctx.stroke();
+      }
+      ctx.restore(); ctx.globalAlpha = 1;
+      trazarManzana(ctx, X, Y, pol);
+    }
+    ctx.strokeStyle = colorSerie;
+    ctx.lineWidth = item.geo.nivel === 'sector' ? 1.6 : 1;
+    if (item.serie && item.serie.rayado) ctx.setLineDash([5, 3]);
+    ctx.stroke(); ctx.setLineDash([]);
     if (item.n > 1 && escala > 2500) {
       var ex = X(pol.centro[0]), ey = Y(pol.centro[1]);
       if (ex > 0 && ex < w && ey > 0 && ey < h) {
@@ -10010,8 +10086,9 @@ function dibujarMapaAcciones(clave, puntos, color) {
   sinVinculo.forEach(function (p) {
     var celdaPx = escala > 3000 ? 8 : 16;
     var gx = Math.round(X(p.lon) / celdaPx), gy = Math.round(Y(p.lat) / celdaPx);
-    var k = gx + ',' + gy;
-    if (!celdas[k]) celdas[k] = { lon: p.lon, lat: p.lat, n: 0 };
+    var k = (p.serie || '') + '|' + gx + ',' + gy;
+    if (!celdas[k]) celdas[k] = { lon: p.lon, lat: p.lat, n: 0,
+      serie: seriePorId[p.serie] || null };
     celdas[k].n++;
   });
   Object.keys(celdas).forEach(function (k) {
@@ -10020,7 +10097,8 @@ function dibujarMapaAcciones(clave, puntos, color) {
     if (x < -20 || x > w + 20 || y < -20 || y > h + 20) return;
     var r = 4 + Math.min(Math.sqrt(c.n) * 2.2, 14);
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
-    ctx.fillStyle = color; ctx.globalAlpha = 0.55; ctx.fill();
+    ctx.fillStyle = c.serie ? c.serie.color : color;
+    ctx.globalAlpha = 0.55; ctx.fill();
     ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
     if (c.n > 1 && r >= 8) {
       ctx.fillStyle = '#17323a'; ctx.font = 'bold 10px system-ui';
@@ -10104,33 +10182,82 @@ function puntosAccionesLarvario(registros) {
   return puntos;
 }
 
-function descargarKMLAcciones(clave, titulo, visibles, color) {
+function puntosAccionesEntomologia(registros) {
+  var puntos = [];
+  (registros || []).forEach(function (r, indice) {
+    var serie = /VERIF/.test(C.norm(r.tipoEstudio)) ? 'verificacion'
+      : /ENCUESTA/.test(C.norm(r.tipoEstudio)) ? 'encuesta' : 'otro';
+    var c = centroMunicipio(r.municipio);
+    var manzanas = (r.manzanasExploradas || []).filter(Boolean);
+    if (!manzanas.length) manzanas = [null];
+    manzanas.forEach(function (manzana) {
+      var p = conGeometria({ lon: c ? c.lon : null, lat: c ? c.lat : null,
+        municipio: r.municipio, sem: r.sem, serie: serie,
+        estudioId: indice, etiqueta: r.localidad || r.municipio },
+        { clave: r.clave, manzana: manzana, sector: r.sector,
+          municipioClave: r.municipioClave,
+          localidadClave: r.localidadClave, jur: r.jur });
+      if (p) puntos.push(p);
+    });
+  });
+  return puntos;
+}
+var SERIES_ENTOMOLOGIA = [
+  { id: 'encuesta', nombre: 'Encuesta', color: '#1565c0' },
+  { id: 'verificacion', nombre: 'Verificación', color: '#ef6c00',
+    rayado: true },
+  { id: 'otro', nombre: 'Otro tipo', color: '#757575' }
+];
+
+function descargarKMLAcciones(clave, titulo, visibles, color, series) {
+  series = series || [];
+  var seriePorId = {};
+  series.forEach(function (serie) { seriePorId[serie.id] = serie; });
   var porPoligono = {}, respaldo = [];
   (visibles || []).forEach(function (p) {
     if (p.geo && p.geo.poligono) {
-      var k = p.geo.nivel + ':' + p.geo.clave;
+      var k = (p.serie || '') + '|' + p.geo.nivel + ':' + p.geo.clave;
       if (!porPoligono[k]) porPoligono[k] = { geo: p.geo, n: 0,
+        serie: seriePorId[p.serie] || null,
         municipio: p.municipio || '' };
       porPoligono[k].n++;
     } else if (p.lon != null) respaldo.push(p);
   });
-  var colorKml = 'ff' + String(color || '#0e7c86').replace('#', '')
-    .match(/../g).reverse().join('');
-  var placemarks = Object.keys(porPoligono).map(function (k) {
+  function aKml(hex) {
+    return 'ff' + String(hex || '#0e7c86').replace('#', '')
+      .match(/../g).reverse().join('');
+  }
+  var capas = series.length ? series.map(function (serie) {
+    return { nombre: serie.nombre, placemarks: [] };
+  }) : [{ nombre: 'Acciones: ' + titulo, placemarks: [] }];
+  function capaDe(serie) {
+    if (!serie) return capas[0];
+    for (var i = 0; i < capas.length; i++)
+      if (capas[i].nombre === serie.nombre) return capas[i];
+    return capas[0];
+  }
+  Object.keys(porPoligono).forEach(function (k) {
     var item = porPoligono[k];
-    return { nombre: (item.geo.nivel === 'manzana' ? 'Manzana ' :
-        'Sector ') + (item.geo.sector || item.geo.clave),
+    capaDe(item.serie).placemarks.push({
+      nombre: (item.serie ? item.serie.nombre + ' · ' : '') +
+        (item.geo.nivel === 'manzana' ? 'Manzana ' : 'Sector ') +
+        (item.geo.sector || item.geo.clave),
       descripcion: titulo + ' · ' + item.n + ' acciones · ' +
         item.municipio + ' · clave ' + item.geo.clave,
       tipo: 'poligono', puntos: item.geo.poligono.puntos,
-      color: colorKml };
-  }).concat(respaldo.map(function (p) {
-    return { nombre: titulo + ' (sin clave vinculable)',
+      color: aKml(item.serie ? item.serie.color : color) });
+  });
+  respaldo.forEach(function (p) {
+    var serie = seriePorId[p.serie] || null;
+    capaDe(serie).placemarks.push({
+      nombre: (serie ? serie.nombre + ' · ' : '') + titulo +
+        ' (sin clave vinculable)',
       descripcion: (p.municipio || '') + ' · semana ' + (p.sem || ''),
-      tipo: 'punto', puntos: [[p.lon, p.lat]], color: colorKml };
-  }));
-  var kml = C.generarKML([{ nombre: 'Acciones: ' + titulo,
-    placemarks: placemarks }],
+      tipo: 'punto', puntos: [[p.lon, p.lat]],
+      color: aKml(serie ? serie.color : color) });
+  });
+  var kml = C.generarKML(capas.filter(function (capa) {
+      return capa.placemarks.length; }),
     'Vectores Estatal · acciones ' + titulo);
   var nombre = 'acciones-' + clave + '.kml';
   if (window.TableroNative && window.TableroNative.guardarArchivo) {
@@ -10498,6 +10625,16 @@ function secEntomologia() {
     tarjeta('Pools pendientes', fmt(ev.filter(function (r) { return /pendiente/i.test(r.resultado); }).length), '') +
     '</div>' + analisisEntomologia(cr, cp, recipOrden, ev, phmr, semOvi) +
     bloqueEncuestaVerificacion(ento) +
+    bloqueMapaAcciones('entomologia', 'Entomología: encuesta y verificación',
+      puntosAccionesEntomologia(ento), '#1565c0',
+      { series: SERIES_ENTOMOLOGIA.filter(function (serie) {
+          return ento.some(function (r) {
+            return serie.id === 'otro'
+              ? !/VERIF|ENCUESTA/.test(C.norm(r.tipoEstudio))
+              : new RegExp(serie.id === 'verificacion' ? 'VERIF' : 'ENCUESTA')
+                  .test(C.norm(r.tipoEstudio));
+          });
+        }) }) +
     '<h3>ICP por jurisdicción</h3>' + tabla(['Jurisdicción', 'Estudios', 'Casas revisadas', 'Positivas', 'ICP'],
       porJur.map(function (g) { return [esc(nombreJur(g.clave)), fmt(g.n), fmt(g.casasRevisadas),
         fmt(g.casasPositivas), fmt(pct(g.casasPositivas, g.casasRevisadas), 1) + ' %']; })) +
@@ -12954,6 +13091,16 @@ function enlazar() {
         var j = Math.min(opciones.length - 1, Math.max(0, i + paso));
         f.semana = String(opciones[j]);
       }
+      render();
+    };
+  });
+  $$('[data-serie-accion]').forEach(function (chk) {
+    chk.onchange = function () {
+      var partes = chk.dataset.serieAccion.split(':');
+      if (!filtroAcciones[partes[0]]) filtroAcciones[partes[0]] = {};
+      if (!filtroAcciones[partes[0]].series)
+        filtroAcciones[partes[0]].series = {};
+      filtroAcciones[partes[0]].series[partes[1]] = chk.checked;
       render();
     };
   });
