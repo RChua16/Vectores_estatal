@@ -3826,6 +3826,11 @@ function procDengue(libro) {
       
       edoRes: texto(campo(o, ['CVE_EDO_RES'])),
       desEdoRes: texto(campo(o, ['DES_EDO_RES'])),
+      
+      edoRep: texto(campo(o, ['CVE_EDO_REP'])),
+      desEdoRep: texto(campo(o, ['DES_EDO_REP'])),
+      edoViaje: texto(campo(o, ['CVE_EDO_1'])),
+      fSalidaViaje: fechaISO(campo(o, ['FEC_SALIDA1'])),
       municipio: texto(campo(o, ['DES_MPO_RES'])),
       colonia: texto(campo(o, ['IDE_COL'])),
       sector: texto(campo(o, ['Sector'])), manzana: texto(campo(o, ['Manzana'])),
@@ -3851,7 +3856,8 @@ function procDengue(libro) {
 var COLUMNAS_SINAVE = ['FOL_ID','VEC_ID','SEM','ANO','CVE_EDO_RES','DES_EDO_RES','CVE_JUR_RES',
   'DES_JUR_RES','DES_MPO_RES','IDE_COL','DES_DIAG_PROBABLE',
   'DES_DIAG_FINAL','FEC_INI_SIGNOS_SINT','FEC_NOTIF_JUR','FEC_CAPTURA',
-  'FEC_DEFUNCION','ESTATUS_CASO'];
+  'FEC_DEFUNCION','ESTATUS_CASO','CVE_EDO_REP','DES_EDO_REP',
+  'CVE_EDO_1','FEC_SALIDA1'];
 function tipoSinave(nombre) {
   var n = norm(nombre);
   if (/CHIKUNGUNYA|CHIKV/.test(n)) return { tipo: 'chikungunya', padecimiento: 'Chikungunya' };
@@ -3893,6 +3899,9 @@ function procesarSinaveTexto(textoArchivo, nombreArchivo) {
       sem: numOrNull(val(partes, 'SEM')), anio: numOrNull(val(partes, 'ANO')),
       jur: jur(val(partes, 'DES_JUR_RES')) || jur(val(partes, 'CVE_JUR_RES')),
       edoRes: val(partes, 'CVE_EDO_RES'), desEdoRes: val(partes, 'DES_EDO_RES'),
+      edoRep: val(partes, 'CVE_EDO_REP'), desEdoRep: val(partes, 'DES_EDO_REP'),
+      edoViaje: val(partes, 'CVE_EDO_1'),
+      fSalidaViaje: fechaISO(val(partes, 'FEC_SALIDA1')),
       municipio: val(partes, 'DES_MPO_RES'),
       colonia: val(partes, 'IDE_COL'),
       sector: '', manzana: '',
@@ -5295,6 +5304,24 @@ function categoriaDiagDengue(d) {
   if (/NO GRAVE|DNG/.test(n)) return 'dng';
   return 'otro';
 }
+function diasEntreISO(a, b) {
+  var ma = /^(\d{4})-(\d{2})-(\d{2})/.exec(a || '');
+  var mb = /^(\d{4})-(\d{2})-(\d{2})/.exec(b || '');
+  if (!ma || !mb) return null;
+  return Math.round((Date.UTC(+mb[1], +mb[2] - 1, +mb[3]) -
+    Date.UTC(+ma[1], +ma[2] - 1, +ma[3])) / 86400000);
+}
+function esForaneoConfirmado(c) {
+  var edo = String(c.edoRes == null ? '' : c.edoRes).trim();
+  var resNL = edo === '19' || /NUEVO LEON/.test(norm(c.desEdoRes || ''));
+  if (!resNL) return true;
+  var rep = String(c.edoRep == null ? '' : c.edoRep).trim();
+  var repFuera = rep && rep !== '0' && rep !== '19' &&
+    !/NUEVO LEON/.test(norm(c.desEdoRep || ''));
+  if (!repFuera) return false;
+  var dias = diasEntreISO(c.fSalidaViaje, c.fSintomas);
+  return dias != null && dias >= 3;
+}
 function reporteCasosDia(casos, fechaDescarga) {
   fechaDescarga = fechaDescarga || fechaHoyLocal();
   var fechaCaptura = fechaMenosDias(fechaDescarga, 1);
@@ -5326,10 +5353,8 @@ function reporteCasosDia(casos, fechaDescarga) {
       if (catC !== 'otro') r.totConfirmados[catC]++;
       if (fila) { fila.confirmados.total++;
         if (catC !== 'otro') fila.confirmados[catC]++; }
-      var edo = String(c.edoRes == null ? '' : c.edoRes).trim();
-      if (edo === '19' || /NUEVO LEON/.test(norm(c.desEdoRes || '')))
-        r.autoctonos++;
-      else r.foraneos++;
+      if (esForaneoConfirmado(c)) r.foraneos++;
+      else r.autoctonos++;
       if (c.fDefuncion) {
         r.defunciones++;
         if (fila) fila.defunciones++;
@@ -6837,7 +6862,7 @@ function importarItems(items, salida, opciones) {
           ? estado.ajustes.driveArchivos[file.idDrive] : null;
         if (!opciones.forzar && file.idDrive && entradaDrive &&
             entradaDrive.hash === hash &&
-            (entradaDrive.esquema || 1) >= 10 && !datosNecesitanReproceso()) {
+            (entradaDrive.esquema || 1) >= 11 && !datosNecesitanReproceso()) {
           if (C.esArchivoSinave(file.name)) sinaveSinCambios = true;
           salida.innerHTML += '<p class="t-detalle">Sin cambios: ' + esc(file.name) + '</p>';
           return null;
@@ -6939,7 +6964,7 @@ function importarItems(items, salida, opciones) {
         if (file.idDrive) {
           var metaImp = file.metaDrive || {};
           estado.ajustes.driveArchivos[file.idDrive] =
-            { nombre: file.name, hash: paquete.hash, esquema: 10,
+            { nombre: file.name, hash: paquete.hash, esquema: 11,
               md5: metaImp.md5 || null,
               modifiedTime: metaImp.modifiedTime || null,
               size: metaImp.size || null,
@@ -6952,7 +6977,7 @@ function importarItems(items, salida, opciones) {
     });
   });
   return cadena.then(function () {
-    if (cambios) estado.ajustes.esquemaImportacion = 10;
+    if (cambios) estado.ajustes.esquemaImportacion = 11;
     importarItems.ultimoSinaveOk =
       (sinaveImportado || sinaveSinCambios) && !erroresSinave;
     return Promise.all([guardarDatos(), guardarAjustes()]).then(function () {
@@ -6996,6 +7021,10 @@ function datosNecesitanReproceso() {
       
       if ((tipo === 'dengue' || tipo === 'sinaveDengue') &&
           regsAnio.some(function (r) { return !('edoRes' in r); }))
+        falta = true;
+      
+      if ((tipo === 'dengue' || tipo === 'sinaveDengue') &&
+          regsAnio.some(function (r) { return !('edoRep' in r); }))
         falta = true;
       if (tiposRfc.indexOf(tipo) >= 0 &&
           regsAnio.some(function (r) { return !('rfcOperador' in r); }))
@@ -7579,7 +7608,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         var previoApi = estado.ajustes.driveArchivos[a.id] || {};
         if (!hayPuenteDrive() && !(soloSinave && opciones.forzarSinave) &&
             a.md5 && previoApi.md5 === a.md5 &&
-            (previoApi.esquema || 1) >= 10 &&
+            (previoApi.esquema || 1) >= 11 &&
             !datosNecesitanReproceso()) {
           resumen.sinCambios++;
           linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
