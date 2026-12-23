@@ -5278,6 +5278,7 @@ function textoNotificacionSinaveGeneral(resumen) {
     nuevos: n.total, confirmados: c.total, detalle: detalle };
 }
 
+var SINAVE_HORAS_INTENTO_MIN = [6 * 60, 6 * 60 + 30, 7 * 60];
 function sinaveDescargaListaParaAvisar(d) {
   d = d || {};
   var hoy = d.hoy || fechaHoyLocal();
@@ -5289,7 +5290,7 @@ function sinaveDescargaListaParaAvisar(d) {
   var tresTipos = !!(tipos.dengue && tipos.zika && tipos.chikungunya);
   if (!hayDeHoy || !tresTipos) return false;
   if (d.forzar) return true;
-  return (d.minutos == null ? 0 : d.minutos) >= 7 * 60 + 10;
+  return (d.minutos == null ? 0 : d.minutos) >= 7 * 60;
 }
 function textoNotificacionCasos(casos) {
   var lista = (casos || []).slice().sort(function (a, b) {
@@ -5324,6 +5325,7 @@ C.cambiosSinave = cambiosSinave;
 C.resumenCambiosSinave = resumenCambiosSinave;
 C.textoNotificacionSinaveGeneral = textoNotificacionSinaveGeneral;
 C.sinaveDescargaListaParaAvisar = sinaveDescargaListaParaAvisar;
+C.SINAVE_HORAS_INTENTO_MIN = SINAVE_HORAS_INTENTO_MIN;
 C.clasificarDiagFinal = clasificarDiagFinal;
 C.donaDiagnosticos = donaDiagnosticos;
 C.atencionPorJurisdiccion = atencionPorJurisdiccion;
@@ -7357,13 +7359,8 @@ function sincronizarDrive(salida, automatica, opciones) {
     }).then(function (c) {
       totalCambios += c || 0;
       
-      var pendSinave = cambiosPendientesSinave();
-      var ahora = new Date();
-      var minutos = ahora.getHours() * 60 + ahora.getMinutes();
-      var puedeAvisar = _syncSinaveOk &&
-        (opciones.forzarNotificacion || !automatica || MODO_SYNC_FONDO ||
-         pendSinave.nuevos.length || pendSinave.confirmados.length ||
-         _syncSinaveCambiosImportados > 0 || minutos >= 7 * 60 + 15);
+      
+      var puedeAvisar = _syncSinaveOk;
       var aviso = puedeAvisar
         ? notificarResumenSinaveDiario(!!opciones.forzarNotificacion)
         : Promise.resolve(false);
@@ -7529,7 +7526,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         linea('<p class="aviso">El resumen general SINAVE de hoy no se ' +
           'notificó porque la carpeta SINAVE no sincronizó completa ' +
           'con la descarga de hoy (Dengue, Zika y Chikungunya); se ' +
-          'reintenta solo a las 6:52, 7:00 y 7:10, al abrir la app ' +
+          'reintenta solo a las 6:30 y 7:00, al abrir la app ' +
           'o al sincronizar de nuevo.</p>');
     }
     estado.ajustes.driveUltimaSync = new Date().toISOString();
@@ -12765,18 +12762,18 @@ function secAjustes() {
     'no localizados ni trabajados fuera de las 72 h, que ya tienen rociado)</label>' +
     '<label><input type="checkbox" id="sync-manana"' +
     (a.syncManana !== false ? ' checked' : '') +
-    '> Sincronización en segundo plano ~6:45 a. m. (sin abrir la app): ' +
-    'baja la carpeta compartida y notifica diario el resumen general ' +
-    'estatal SINAVE: casos nuevos notificados y confirmados nuevos ' +
-    '(Dengue, Zika y Chikungunya), aunque sea cero. Si Android no ' +
-    'concede la alarma exacta, se ' +
-    'intenta entre 6:45 y 7:15 y al abrir la app. Si a las 6:45 la ' +
-    'descarga de hoy aún no aparece completa en Drive, reintenta ' +
-    'solo a las 6:52, 7:00 y 7:10 hasta dar el aviso del día.</label>' +
+    '> Sincronización en segundo plano desde las 6:00 a. m. con ' +
+    'intentos de notificación a las 6:00, 6:30 y 7:00 (sin abrir ' +
+    'la app): baja la carpeta compartida y notifica diario el ' +
+    'resumen general estatal SINAVE: casos nuevos notificados y ' +
+    'confirmados nuevos (Dengue, Zika y Chikungunya), aunque sea ' +
+    'cero, en cuanto estén los 3 archivos de hoy y una sola vez. ' +
+    'Si Android no concede la alarma exacta, se intenta en una ' +
+    'ventana corta después de cada hora y al abrir la app.</label>' +
     '<button class="btn ver-notif-sinave">Ver notificación de hoy</button>' +
     (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta
       ? '<button class="btn-mini" id="alarma-exacta">Permitir alarma exacta ' +
-        'para avisar a las 6:45 en punto</button>' : '') +
+        'para sincronizar y avisar 6:00, 6:30 y 7:00 en punto</button>' : '') +
     (!(window.TableroNative && window.TableroNative.notify) && window.Notification
       ? '<button class="btn-mini" id="pedir-notif">Permitir notificaciones en este navegador</button>' +
         '<p class="t-detalle">En iPhone las notificaciones web solo funcionan con la app ' +
@@ -13383,6 +13380,22 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     revisarPendientesRC(true);
   } else revisarPendientesRC(false);
   
+  
+  if (estado.ajustes.syncManana !== false)
+    C.SINAVE_HORAS_INTENTO_MIN.forEach(function (minIntento) {
+      var ahoraTimer = new Date();
+      var msIntento = new Date(ahoraTimer.getFullYear(),
+        ahoraTimer.getMonth(), ahoraTimer.getDate(),
+        Math.floor(minIntento / 60), minIntento % 60, 2, 0) - ahoraTimer;
+      if (msIntento > 0)
+        setTimeout(function () {
+          if ((estado.ajustes.carpetaDrive ||
+               estado.ajustes.carpetaSinave) &&
+              (hayPuenteDrive() || tokenDriveOAuthVigente()))
+            sincronizarDrive(null, true);
+          else notificarResumenSinaveDiario(false);
+        }, msIntento);
+    });
   if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave) {
     if (hayPuenteDrive() || tokenDriveOAuthVigente())
       setTimeout(function () { sincronizarDrive(null, true); }, 2500);
