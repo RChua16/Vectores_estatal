@@ -13201,6 +13201,22 @@ function secAjustes() {
         'agregada a la pantalla de inicio (iOS 16.4 o más nuevo) y sin garantía de ' +
         'aviso en segundo plano.</p>'
       : '') + '</div>' +
+    '<h3>Actualizaciones</h3>' +
+    (window.TableroNative && window.TableroNative.buscarActualizacion
+      ? '<p>Versión instalada: <b id="version-actual">…</b></p>' +
+        '<p class="t-detalle">La app revisa sola si hay una versión ' +
+        'nueva (al abrirla y una vez al día), la <b>descarga ' +
+        'automáticamente</b> y te avisa con una notificación con los ' +
+        'cambios. Android no permite instalar en silencio fuera de ' +
+        'Google Play, así que solo tocas la notificación y luego ' +
+        '<b>«Instalar»</b>: se instala encima sin perder tus datos. ' +
+        'La primera vez puede pedirte permitir instalar apps desde ' +
+        'Vectores Estatal.</p>' +
+        '<button class="btn" id="buscar-actualizacion">Buscar ' +
+        'actualización ahora</button>' +
+        '<div id="actualizacion-salida"></div>'
+      : '<p class="t-detalle">En iPhone/navegador la app se actualiza ' +
+        'sola: cierra y vuelve a abrir para tomar la versión nueva.</p>') +
     '<h3>Datos</h3><p>Todo se guarda solo en este teléfono.</p>' +
     '<button class="btn peligro" id="borrar-datos">Borrar bases importadas</button>';
   return html;
@@ -13435,6 +13451,37 @@ function enlazar() {
       else disparar();
     };
   });
+  
+  var verAct = $('#version-actual');
+  if (verAct && window.TableroNative && window.TableroNative.versionActual) {
+    try { verAct.textContent = window.TableroNative.versionActual(); }
+    catch (e) {  }
+    var salidaAct = $('#actualizacion-salida');
+    try {
+      var estAct = JSON.parse(window.TableroNative.estadoActualizacion());
+      if (estAct.descargada && salidaAct) {
+        salidaAct.innerHTML = '<p class="aviso">Ya está descargada la ' +
+          'versión <b>' + esc(estAct.pendienteNombre) + '</b>' +
+          (estAct.cambios ? ': ' + esc(estAct.cambios) : '') + '</p>' +
+          '<button class="btn" id="instalar-actualizacion">Instalar ' +
+          'versión ' + esc(estAct.pendienteNombre) + '</button>';
+        var btnInst = $('#instalar-actualizacion');
+        if (btnInst) btnInst.onclick = function () {
+          window.TableroNative.instalarActualizacion();
+        };
+      }
+    } catch (e) {  }
+  }
+  var buscarAct = $('#buscar-actualizacion');
+  if (buscarAct) buscarAct.onclick = function () {
+    if (window.TableroNative && window.TableroNative.buscarActualizacion) {
+      window.TableroNative.buscarActualizacion();
+      var s = $('#actualizacion-salida');
+      if (s) s.innerHTML = '<p class="t-detalle">Buscando… si hay ' +
+        'versión nueva se descarga sola y te llega la notificación ' +
+        'para instalarla con un toque.</p>';
+    }
+  };
   var alarmaExacta = $('#alarma-exacta');
   if (alarmaExacta) alarmaExacta.onclick = function () {
     if (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta)
