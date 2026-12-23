@@ -1,8 +1,8 @@
 {
-  "versionCode": 42,
-  "versionName": "3.21",
-  "cambios": "Diseño claro moderno con tema oscuro, cuenta de Google con saludo, PIN y huella/rostro para entrar.",
+  "versionCode": 43,
+  "versionName": "3.22",
+  "cambios": "Nueva letra: títulos Manrope y texto/cifras Inter, en claro y oscuro",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "e8818071220447ecb94ef778f25afa564728a931de62816b4e1e9120bd02abe8",
-  "tamano": 3184500
+  "sha256": "8ae2b528e1f9c93e636018a6222c7d3757429f148e52cb48f4e65ec5894f9aba",
+  "tamano": 3360628
 }
