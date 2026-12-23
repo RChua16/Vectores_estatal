@@ -5277,6 +5277,20 @@ function textoNotificacionSinaveGeneral(resumen) {
     cuerpo: lineas.join('\n'),
     nuevos: n.total, confirmados: c.total, detalle: detalle };
 }
+
+function sinaveDescargaListaParaAvisar(d) {
+  d = d || {};
+  var hoy = d.hoy || fechaHoyLocal();
+  var tiposHoy = d.tiposHoy || {}, tipos = d.tipos || {};
+  var tresHoy = !!(tiposHoy.dengue && tiposHoy.zika &&
+    tiposHoy.chikungunya);
+  if (tresHoy) return true;
+  var hayDeHoy = d.fechaMaxima === hoy;
+  var tresTipos = !!(tipos.dengue && tipos.zika && tipos.chikungunya);
+  if (!hayDeHoy || !tresTipos) return false;
+  if (d.forzar) return true;
+  return (d.minutos == null ? 0 : d.minutos) >= 7 * 60 + 10;
+}
 function textoNotificacionCasos(casos) {
   var lista = (casos || []).slice().sort(function (a, b) {
     return String(a.padecimiento || 'Dengue').localeCompare(String(b.padecimiento || 'Dengue')) ||
@@ -5309,6 +5323,7 @@ C.esConfirmadoFinal = esConfirmadoFinal;
 C.cambiosSinave = cambiosSinave;
 C.resumenCambiosSinave = resumenCambiosSinave;
 C.textoNotificacionSinaveGeneral = textoNotificacionSinaveGeneral;
+C.sinaveDescargaListaParaAvisar = sinaveDescargaListaParaAvisar;
 C.clasificarDiagFinal = clasificarDiagFinal;
 C.donaDiagnosticos = donaDiagnosticos;
 C.atencionPorJurisdiccion = atencionPorJurisdiccion;
@@ -6620,12 +6635,19 @@ function registrarCambiosSinave(previos, registros) {
   return cambios;
 }
 var _resumenSinaveEnCurso = false;
+
+function marcarAvisoSinaveNativo(fecha) {
+  if (window.TableroNative && window.TableroNative.setSinaveAvisoFecha)
+    window.TableroNative.setSinaveAvisoFecha(fecha);
+}
 function notificarResumenSinaveDiario(forzar) {
   if (!estado.ajustes.notificaciones) return Promise.resolve(false);
   var hoy = C.fechaHoyLocal();
   if (_resumenSinaveEnCurso) return Promise.resolve(false);
-  if (!forzar && estado.ajustes.sinaveResumenNotificado === hoy)
+  if (!forzar && estado.ajustes.sinaveResumenNotificado === hoy) {
+    marcarAvisoSinaveNativo(hoy);
     return Promise.resolve(false);
+  }
   if (!hayDescargasSinaveCompletas()) return Promise.resolve(false);
   var nativo = !!(window.TableroNative && window.TableroNative.notify);
   if (!nativo && !(window.Notification &&
@@ -6643,6 +6665,7 @@ function notificarResumenSinaveDiario(forzar) {
   var texto = C.textoNotificacionSinaveGeneral(
     C.resumenCambiosSinave(nuevos, confirmados));
   notificar(texto.titulo, texto.cuerpo, 10);
+  marcarAvisoSinaveNativo(hoy);
   actualizarWidgetSinave(nuevos, confirmados,
     estado.ajustes.sinaveUltimaDescarga || hoy);
   if (forzar && !MODO_SYNC_FONDO)
@@ -7373,7 +7396,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   linea('<p>Revisando ' + (soloSinave
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
   var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0 };
-  var tiposSinaveSync = {};
+  var tiposSinaveSync = {}, tiposSinaveHoy = {};
   return (hayPuenteDrive() ? listarCarpetaDrive(idCarpeta)
     : listarCarpetaDriveApi(idCarpeta)).then(function (archivos) {
     var excels = archivos.filter(function (a) {
@@ -7406,9 +7429,14 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           fArchivo > _syncSinaveFechaMaxima))
         _syncSinaveFechaMaxima = fArchivo;
       var n = C.norm(a.nombre);
-      if (/DENGUE/.test(n)) tiposSinaveSync.dengue = true;
-      if (/ZIKA/.test(n)) tiposSinaveSync.zika = true;
-      if (/CHIKUNGUNYA|CHIKV/.test(n)) tiposSinaveSync.chikungunya = true;
+      var esDeHoy = fArchivo === C.fechaHoyLocal();
+      if (/DENGUE/.test(n)) { tiposSinaveSync.dengue = true;
+        if (esDeHoy) tiposSinaveHoy.dengue = true; }
+      if (/ZIKA/.test(n)) { tiposSinaveSync.zika = true;
+        if (esDeHoy) tiposSinaveHoy.zika = true; }
+      if (/CHIKUNGUNYA|CHIKV/.test(n)) {
+        tiposSinaveSync.chikungunya = true;
+        if (esDeHoy) tiposSinaveHoy.chikungunya = true; }
     });
     excels.sort(function (a, b) {
       if (soloSinave && opciones.forzarSinave) {
@@ -7488,16 +7516,21 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   }).then(function (res) {
     if (soloSinave) {
       _syncSinaveCambiosImportados = res.cambios;
-      _syncSinaveOk = !res.fallos && tiposSinaveSync.dengue &&
-        tiposSinaveSync.zika && tiposSinaveSync.chikungunya &&
-        hayDescargasSinaveCompletas() &&
-        (!_syncSinaveFechaMaxima ||
-         _syncSinaveFechaMaxima === C.fechaHoyLocal());
+      
+      var ahoraSync = new Date();
+      _syncSinaveOk = !res.fallos && hayDescargasSinaveCompletas() &&
+        C.sinaveDescargaListaParaAvisar({
+          tiposHoy: tiposSinaveHoy, tipos: tiposSinaveSync,
+          fechaMaxima: _syncSinaveFechaMaxima,
+          hoy: C.fechaHoyLocal(),
+          minutos: ahoraSync.getHours() * 60 + ahoraSync.getMinutes(),
+          forzar: !!opciones.forzarSinave });
       if (!_syncSinaveOk)
         linea('<p class="aviso">El resumen general SINAVE de hoy no se ' +
           'notificó porque la carpeta SINAVE no sincronizó completa ' +
           'con la descarga de hoy (Dengue, Zika y Chikungunya); se ' +
-          'reintenta al abrir la app o al sincronizar de nuevo.</p>');
+          'reintenta solo a las 6:52, 7:00 y 7:10, al abrir la app ' +
+          'o al sincronizar de nuevo.</p>');
     }
     estado.ajustes.driveUltimaSync = new Date().toISOString();
     estado.ajustes.driveUltimoError = res.fallos
@@ -12737,7 +12770,9 @@ function secAjustes() {
     'estatal SINAVE: casos nuevos notificados y confirmados nuevos ' +
     '(Dengue, Zika y Chikungunya), aunque sea cero. Si Android no ' +
     'concede la alarma exacta, se ' +
-    'intenta entre 6:45 y 7:15 y al abrir la app.</label>' +
+    'intenta entre 6:45 y 7:15 y al abrir la app. Si a las 6:45 la ' +
+    'descarga de hoy aún no aparece completa en Drive, reintenta ' +
+    'solo a las 6:52, 7:00 y 7:10 hasta dar el aviso del día.</label>' +
     '<button class="btn ver-notif-sinave">Ver notificación de hoy</button>' +
     (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta
       ? '<button class="btn-mini" id="alarma-exacta">Permitir alarma exacta ' +
