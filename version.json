@@ -1,8 +1,8 @@
 {
-  "versionCode": 41,
-  "versionName": "3.20",
-  "cambios": "Actualización automática: la app avisa cuando hay versión nueva, la descarga sola y se instala con un toque.",
+  "versionCode": 42,
+  "versionName": "3.21",
+  "cambios": "Diseño claro moderno con tema oscuro, cuenta de Google con saludo, PIN y huella/rostro para entrar.",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "a0d9d2183f7785fc0e461226b1ebaf7b47242b344012211bb806cad355b283d6",
-  "tamano": 3176308
+  "sha256": "e8818071220447ecb94ef778f25afa564728a931de62816b4e1e9120bd02abe8",
+  "tamano": 3184500
 }
