@@ -113,6 +113,14 @@ h4{margin:18px 0 6px;font-size:15px;color:var(--teal-osc)}
 .chips-semanas .chip:active{transform:scale(.94)}
 details.desplegable summary{font-weight:600;color:var(--teal-osc)}
 #consulta-respuesta p{background:var(--consulta-bg);border:1px solid var(--borde);border-radius:10px;padding:10px 12px;line-height:1.5;white-space:pre-wrap}
+/* v3.23: Consulta conversacional estilo RHEMA */
+.consulta-sugeridas{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.consulta-sugeridas .chip{cursor:pointer;text-align:left}
+.consulta-turno{margin:14px 0}
+.consulta-pregunta-usuario{background:var(--teal);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 14px;margin:0 0 8px auto;max-width:85%;width:fit-content;line-height:1.45;font-weight:600}
+.consulta-respuesta-texto{background:var(--consulta-bg);border:1px solid var(--borde);border-radius:4px 16px 16px 16px;padding:6px 16px;max-width:96%}
+.consulta-respuesta-texto p{background:none;border:0;border-radius:0;padding:0;line-height:1.65;margin:10px 0;font-size:15.5px}
+.consulta-respaldo{margin-top:8px}
 #aviso-flotante{position:fixed;left:12px;right:12px;bottom:16px;z-index:80;background:linear-gradient(135deg,#07454d,var(--teal));color:#fff;border-radius:20px;padding:16px;box-shadow:0 16px 38px rgba(0,0,0,.38);opacity:0;transform:translateY(18px);transition:opacity .3s ease,transform .3s ease;max-width:520px;margin:0 auto}
 #aviso-flotante.visible{opacity:1;transform:none}
 #aviso-flotante .aviso-encabezado{display:flex;justify-content:space-between;align-items:baseline;padding-right:30px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#bfe6ea}
@@ -11789,6 +11797,8 @@ function analisisInsumos(resumen, alertas) {
 }
 
 var consultaRespuesta = '';
+var consultaHistorial = []; 
+var consultaContexto = { tema: null, jurs: undefined }; 
 function resumenParaIA() {
   var jurs = jursActivas(), anio = anioActivo();
   var dengue = C.filtrar(regs('dengue'), jurs);
@@ -11869,50 +11879,515 @@ function analisisLocalIA() {
       ' insumos caducan en 90 días</b>: programar uso o baja.');
   return puntos;
 }
-function responderLocal(pregunta) {
+
+function nombreJurConsulta(id) {
+  var j = C.JURISDICCIONES.filter(function (x) { return x.id === id; })[0];
+  if (!j) return 'jurisdicción ' + id;
+  return 'JS' + j.id + ' ' + (j.zonaMonterrey || j.nombre);
+}
+function etiquetaJursConsulta(jurs) {
+  if (!jurs) return 'todo el estado';
+  if (jurs.length === 1) return nombreJurConsulta(jurs[0]);
+  return jurs.map(nombreJurConsulta).join(' y ');
+}
+function detectarJursConsulta(q) {
+  if (/TODO EL ESTADO|ESTATAL|TODO NUEVO LEON/.test(q)) return null;
+  var jurs = [];
+  function agregar(id) { if (jurs.indexOf(id) < 0) jurs.push(id); }
+  var m;
+  var re = /\b(?:JS|JURISDICCION|JUR\.?)\s*([1-8])\b/g;
+  while ((m = re.exec(q))) agregar(parseInt(m[1], 10));
+  if (/MONTERREY NORTE/.test(q)) agregar(1);
+  if (/MONTERREY CENTRO|SAN NICOLAS|ESCOBEDO/.test(q)) agregar(2);
+  if (/MONTERREY SUR|SANTA CATARINA|SAN PEDRO/.test(q)) agregar(3);
+  if (/GUADALUPE|APODACA/.test(q)) agregar(4);
+  if (/SABINAS|ANAHUAC/.test(q)) agregar(5);
+  if (/CADEREYTA/.test(q)) agregar(6);
+  if (/MONTEMORELOS|ALLENDE|LINARES|SANTIAGO/.test(q)) agregar(7);
+  if (/ARROYO/.test(q)) agregar(8);
+  return jurs.length ? jurs.sort() : undefined;
+}
+function detectarSemanaConsulta(q, semMax) {
+  var m = q.match(/SEMANA\s*(\d{1,2})/);
+  if (m) return parseInt(m[1], 10);
+  if (/SEMANA PASADA|SEMANA ANTERIOR/.test(q) && semMax) return semMax - 1;
+  return null;
+}
+function saludoConsulta() {
+  var nombre = (nombrePerfil() || '').split(/\s+/)[0];
+  return saludoHora() + (nombre ? ', ' + nombre : '') + '. ';
+}
+function pluralConsulta(n, singular, plural) {
+  return fmt(n) + ' ' + (n === 1 ? singular : plural);
+}
+function datasetsConsulta() {
+  return { nebulizacion: regs('nebulizacion'),
+    gastoNebu: datasetAnio('nebulizacion').gastoNebu || null,
+    rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario'),
+    entomologico: regs('entomologico') };
+}
+function respuestaConsulta(pregunta) {
   var q = C.norm(pregunta || '');
+  var jursDetectadas = detectarJursConsulta(q);
+  
+  var esSeguimiento = /^(Y|EN)\b/.test(q.trim()) ||
+    !/(PENDIENTE|ROCIAD|PHMR|OVITRAMPA|INSUMO|INSECTICIDA|CADUC|COBERTURA|HECTAREA|NEBULIZ|LARVARIO|RENDIMIENTO|CENAPRECE|COLONIA|HOTSPOT|SINAVE|PROBABLE|CONFIRMADO|CASO|COMPARA)/.test(q);
+  var jurs = jursDetectadas !== undefined ? jursDetectadas
+    : (esSeguimiento && consultaContexto.jurs !== undefined
+      ? consultaContexto.jurs : jursActivas());
+  var etiqueta = etiquetaJursConsulta(jurs);
+  var saludo = saludoConsulta();
+  function armar(tema, parrafos, tablaHtml) {
+    consultaContexto = { tema: tema, jurs: jurs };
+    return { tema: tema, jurs: jurs,
+      texto: saludo + parrafos.join('\n\n'), tabla: tablaHtml || '' };
+  }
+  function faltaBase(tema, que, base) {
+    return armar(tema, ['Todavía no puedo responder eso de ' + etiqueta +
+      ' porque falta ' + que + ' en las bases cargadas.',
+      'Importa o sincroniza ' + base + ' en la pestaña Importar y vuelve ' +
+      'a preguntarme; con esa base te respondo con cifras, sin inventar datos.']);
+  }
+  var tema = null;
+  if (/PENDIENTE|ROCIAD|SIN REPORTE|SIN ACCION|72/.test(q)) tema = 'pendientes';
+  else if (/COMPARA|CONTRA|VERSUS|VS\b/.test(q) ||
+      (jursDetectadas && jursDetectadas.length > 1)) tema = 'comparativa';
+  else if (/PHMR|OVITRAMPA|HUEVECILLO|MANZANA.*CALIENTE|CALIENTE/.test(q)) tema = 'phmr';
+  else if (/INSUMO|INSECTICIDA|CADUC|EXISTENCIA|RESTANTE|QUEDA|ALCANZA/.test(q)) tema = 'insumos';
+  else if (/COBERTURA|HECTAREA|NEBULIZ|LARVARIO|CASAS TRABAJADAS/.test(q)) tema = 'cobertura';
+  else if (/RENDIMIENTO|CENAPRECE|PERSONAL|OPERADOR|JORNADA/.test(q)) tema = 'rendimientos';
+  else if (/COLONIA|DONDE|PRIORIDAD|ATENDER|HOTSPOT|TRABAJAR PRIMERO/.test(q)) tema = 'colonias';
+  else if (/HOY|SINAVE|PROBABLE|CONFIRMADO|AUTOCTONO|FORANEO|CASO|DEFUNCION/.test(q)) tema = 'sinave';
+  else if (esSeguimiento && consultaContexto.tema) tema = consultaContexto.tema;
+  else tema = 'resumen';
+
+  if (tema === 'pendientes') {
+    if (!regs('dengue').length && !regs('sinaveDengue').length)
+      return faltaBase(tema, 'la base de casos', 'la base Dengue o la descarga SINAVE');
+    var pend = pendActual(jurs);
+    var porJur = {};
+    pend.pendientes.forEach(function (p) {
+      porJur[p.jur] = (porJur[p.jur] || 0) + 1; });
+    var detalleJur = Object.keys(porJur).map(function (j) {
+      return nombreJurConsulta(+j) + ': ' + fmt(porJur[j]);
+    }).join('; ');
+    var masViejo = pend.pendientes.filter(function (p) {
+      return p.dias != null; }).sort(function (a, b) {
+        return b.dias - a.dias; })[0];
+    var parrafos = [];
+    if (!pend.pendientes.length) {
+      parrafos.push('En ' + etiqueta + ' no hay pendientes de rociado: ' +
+        'todo caso tiene algún reporte de acción registrado.');
+      parrafos.push('Ojo con la definición: ausente, no localizado o ' +
+        'renuente ya cuentan como acción, y ' +
+        pluralConsulta(pend.fueraIndicador.length, 'trabajado', 'trabajados') +
+        ' fuera de 72 h ya ' +
+        (pend.fueraIndicador.length === 1 ? 'tiene' : 'tienen') +
+        ' rociado, así que no son pendientes. ' +
+        'Mi recomendación es mantener la vigilancia con los casos de hoy ' +
+        'para que ninguno se quede sin reporte.');
+    } else {
+      parrafos.push('En ' + etiqueta + ' hay ' +
+        pluralConsulta(pend.pendientes.length, 'pendiente', 'pendientes') +
+        ' de rociado, contando solo casos sin ningún reporte de acción' +
+        (detalleJur ? ' (' + detalleJur + ')' : '') + '. De ellos, ' +
+        pluralConsulta(pend.vencidos.length, 'ya pasó', 'ya pasaron') +
+        ' las 72 h del indicador y ' +
+        pluralConsulta(pend.porVencer.length, 'está', 'están') +
+        ' por cumplirlas.');
+      parrafos.push('Esto significa que el riesgo no está en los casos ya ' +
+        'visitados —los ausentes, no localizados y renuentes no cuentan ' +
+        'como pendientes, y ' +
+        pluralConsulta(pend.fueraIndicador.length, 'trabajado', 'trabajados') +
+        ' fuera de 72 h ya ' +
+        (pend.fueraIndicador.length === 1 ? 'tiene' : 'tienen') +
+        ' rociado—, sino en estos folios sin ' +
+        'ninguna acción' + (masViejo
+          ? '; el más atrasado es el folio ' + masViejo.folio +
+            (masViejo.colonia ? ' de ' + masViejo.colonia : '') +
+            ', notificado hace ' + fmt(masViejo.dias) + ' días' : '') + '.');
+      parrafos.push('Mi recomendación operativa: atiende primero los ' +
+        'vencidos de 72 h, empezando por el folio más viejo, y deja los ' +
+        'que están por vencer programados hoy mismo para que no salgan ' +
+        'del indicador' + (pend.indicador72 != null
+          ? ' (va en ' + fmt(pend.indicador72, 1) + ' %)' : '') + '.');
+    }
+    if (pend.foraneos.length && !jurs)
+      parrafos.push('Aparte hay ' +
+        pluralConsulta(pend.foraneos.length, 'caso foráneo', 'casos foráneos') +
+        ' con residencia fuera de Nuevo León: no son pendientes de ' +
+        'rociado de NL y van en su apartado, no en este conteo.');
+    return armar(tema, parrafos, pend.pendientes.length
+      ? tabla(['Folio (VEC_ID)', 'Jur.', 'Colonia', 'Notificación', 'Estado'],
+          pend.pendientes.slice(0, 15).map(function (p) {
+            return [esc(p.folio), fmt(p.jur), esc(p.colonia || p.municipio || '—'),
+              esc(p.fNotif || '—'), etiquetaPendiente(p)];
+          })) : '');
+  }
+
+  if (tema === 'sinave') {
+    var casos = casosSinaveTodos();
+    if (!casos.length)
+      return faltaBase(tema, 'la descarga SINAVE', 'la carpeta de descargas SINAVE');
+    var casosJur = jurs ? casos.filter(function (c) {
+      return jurs.indexOf(c.jur) >= 0; }) : casos;
+    var rep = C.reporteCasosDia(casosJur, C.fechaHoyLocal());
+    var dia = C.casosNotificadosDia(casos, jurs);
+    var parrafosSinave = [
+      'Los casos de hoy en ' + etiqueta + ' son: ' +
+        pluralConsulta(rep.probables, 'probable', 'probables') +
+        ' (capturados ayer, ' + rep.fechaCaptura + '), ' +
+        pluralConsulta(rep.autoctonos, 'confirmado autóctono',
+          'confirmados autóctonos') + ' y ' +
+        pluralConsulta(rep.foraneos, 'confirmado foráneo',
+          'confirmados foráneos') + ' acumulados' +
+        (rep.defunciones ? ', con ' +
+          pluralConsulta(rep.defunciones, 'defunción', 'defunciones') : '') + '.',
+      'Te lo explico con tu criterio: los probables de hoy son los ' +
+        'capturados el día anterior, y autóctono o foráneo se decide por ' +
+        'residencia más el criterio médico de epidemiología (viaje fuera ' +
+        'de NL con regreso de 3 días o más antes de síntomas cuenta ' +
+        'foráneo). Por eso el total confirmado es ' +
+        fmt(rep.confirmados) + ' y no sale solo de la residencia.',
+      dia.hoy.length
+        ? 'Además, hoy se notificaron ' +
+          pluralConsulta(dia.hoy.length, 'caso', 'casos') +
+          ' en la base; mi recomendación es revisar esos folios y ' +
+          'confirmar que tengan su rociado programado dentro de 72 h.'
+        : 'Hoy no hay casos notificados nuevos en la base' +
+          (dia.ultimaFecha ? ' (el último día con notificaciones es ' +
+            dia.ultimaFecha + ')' : '') +
+          '; si esperabas descarga nueva, sincroniza la carpeta SINAVE ' +
+          'antes de reportar el cero.'];
+    return armar(tema, parrafosSinave,
+      tabla(['', 'Probables de hoy', 'Confirmados', 'Defunciones'],
+        rep.filas.filter(function (f) {
+          return !jurs || jurs.indexOf(f.jur) >= 0;
+        }).map(function (f) {
+          return [esc(nombreJurConsulta(f.jur)), fmt(f.probables.total),
+            fmt(f.confirmados.total), fmt(f.defunciones)];
+        })));
+  }
+
+  if (tema === 'phmr') {
+    var semMaxOvi = datasetAnio('ovitrampas').maxSemana;
+    if (!regs('ovitrampas').length || !semMaxOvi)
+      return faltaBase(tema, 'las lecturas de ovitrampas', 'PRIMARIO_OV');
+    var sem = detectarSemanaConsulta(q, semMaxOvi) || semMaxOvi;
+    var phmr = C.phmrResumen(regs('ovitrampas'), sem, jurs, POLIGONOS);
+    var phmrAntes = sem > 1
+      ? C.phmrResumen(regs('ovitrampas'), sem - 1, jurs, POLIGONOS) : null;
+    var calientes = phmr.manzanas.slice(0, 5);
+    var nivel = phmr.phmr >= estado.ajustes.cortes.rojo ? 'rojo'
+      : phmr.phmr >= estado.ajustes.cortes.naranja ? 'naranja'
+      : phmr.phmr >= estado.ajustes.cortes.amarillo ? 'amarillo' : 'controlado';
+    var tendencia = phmrAntes && phmrAntes.manzanasRevisadas
+      ? (phmr.phmr > phmrAntes.phmr
+          ? 'subió desde ' + fmt(phmrAntes.phmr, 1) + ' la semana anterior'
+          : phmr.phmr < phmrAntes.phmr
+            ? 'bajó desde ' + fmt(phmrAntes.phmr, 1) + ' la semana anterior'
+            : 'se mantuvo igual que la semana anterior')
+      : 'sin semana anterior comparable en la base';
+    return armar(tema, [
+      'El PHMR de la semana ' + sem + ' en ' + etiqueta + ' es ' +
+        fmt(phmr.phmr, 1) + ' huevecillos por manzana revisada, con ' +
+        fmt(phmr.positividad, 1) + ' % de positividad en ' +
+        fmt(phmr.manzanasRevisadas) + ' manzanas revisadas. ' +
+        'La tendencia: ' + tendencia + '.',
+      'Esto significa nivel ' + nivel + ' según tus cortes (100 o más es ' +
+        'rojo). ' + (calientes.length
+          ? 'Las manzanas más calientes son ' + calientes.map(function (m) {
+              return (m.localidad || m.municipio || 'manzana') +
+                ' (PHMR ' + fmt(m.phmr) + ')'; }).join(', ') + '.'
+          : 'No hay manzanas con lectura esa semana en la zona.'),
+      nivel === 'rojo' || nivel === 'naranja'
+        ? 'Mi recomendación operativa: refuerza control larvario en esas ' +
+          'manzanas calientes y valora nebulización de 65 ha siguiendo ' +
+          'manzanas reales, como en Hotspots, antes de que se traduzca ' +
+          'en casos.'
+        : 'Mi recomendación operativa: mantén el larvario de rutina y ' +
+          'vigila las manzanas calientes; el promedio está controlado, ' +
+          'pero el riesgo se concentra en esos puntos.'],
+      calientes.length ? tabla(['Municipio', 'Localidad', 'Jur.', 'Trampas', 'PHMR manzana'],
+        phmr.manzanas.slice(0, 10).map(function (m) {
+          return [esc(m.municipio || '—'), esc(m.localidad || '—'),
+            fmt(m.jur), fmt(m.trampas), '<b>' + fmt(m.phmr) + '</b>'];
+        })) : '');
+  }
+
+  if (tema === 'insumos') {
+    var existencias = existenciasActuales();
+    if (!existencias.length)
+      return faltaBase(tema, 'la base de existencias',
+        'el archivo de existencias (SEM)');
+    var resumenEx = C.resumenExistencias(existencias, jurs,
+      estado.ajustes.equivalencias, datasetsConsulta());
+    var alertas = C.alertasCaducidad(
+      (estado.datos.nebulizacion || {}).lotes,
+      existencias.concat(estado.existencias),
+      new Date().toISOString().slice(0, 10), 90, jurs,
+      estado.ajustes.equivalencias);
+    var cortos = resumenEx.filter(function (g) {
+      return g.semanasRestantes != null; }).slice(0, 3);
+    var principal = resumenEx.slice(0, 4).map(function (g) {
+      return g.producto + ': ' + fmtDec(g.existencia, 2) + ' ' +
+        C.descripcionPresentacion(g.presentacion) +
+        (g.equivalente != null && g.unidadBase
+          ? ' (≈ ' + fmtDec(g.equivalente, 0) + ' ' + g.unidadBase + ')' : '');
+    }).join('; ');
+    return armar(tema, [
+      'En ' + etiqueta + ' lo principal en existencia es: ' +
+        (principal || 'sin existencias registradas') + '. ' +
+        'La cifra va en unidades de la presentación, como viene en tu ' +
+        'archivo, y el equivalente en litros o kilos es solo secundario.',
+      (cortos.length
+        ? 'Al ritmo de consumo de las últimas 8 semanas, lo que primero ' +
+          'se termina es ' + cortos.map(function (g) {
+            return g.producto + ' (' + fmtDec(g.semanasRestantes, 1) +
+              ' semanas)'; }).join(', ') + '. '
+        : 'No hay consumo comparable reciente para estimar semanas ' +
+          'restantes de estos productos. ') +
+        (alertas.length
+          ? 'Además hay ' + pluralConsulta(alertas.length, 'lote', 'lotes') +
+            ' que ' + (alertas.length === 1 ? 'caduca' : 'caducan') +
+            ' en 90 días o ya ' +
+            (alertas.length === 1 ? 'caducó' : 'caducaron') +
+            '; el más cercano es ' +
+            (alertas[0].producto || 'un insumo') + ' con caducidad ' +
+            (alertas[0].caducidad || 'sin fecha') + '.'
+          : 'No hay caducidades próximas en 90 días.'),
+      'Mi recomendación operativa: ' + (alertas.length
+        ? 'programa primero el uso de los lotes por caducar (folio del ' +
+          'insecticida, no el de operativo) y revisa el semáforo en ' +
+          'Insumos antes de abrir presentación nueva.'
+        : cortos.length && cortos[0].semanasRestantes < 4
+          ? 'prepara reposición de ' + cortos[0].producto +
+            ' porque baja de 4 semanas al ritmo actual.'
+          : 'mantén el control por folio y revisa existencias ' +
+            'fraccionadas, que son la presentación abierta por terminarse.')],
+      tabla(['Producto', 'Existencia', 'Alcanza para'],
+        resumenEx.slice(0, 10).map(function (g) {
+          return [esc(g.producto),
+            fmtExistencia(g.existencia, g.presentacion, g.equivalente, g.unidadBase),
+            g.semanasRestantes == null ? '—'
+              : fmtDec(g.semanasRestantes, 1) + ' semanas'];
+        })));
+  }
+
+  if (tema === 'cobertura') {
+    var neb = C.filtrar(regs('nebulizacion'), jurs);
+    var lar = C.filtrar(regs('larvario'), jurs);
+    if (!neb.length && !lar.length)
+      return faltaBase(tema, 'las bases de nebulización y larvario',
+        'DESCARGA NEBULIZACION y DESCARGA CONTROL LARVARIO');
+    var haTrab = neb.reduce(function (a, r) { return a + (r.haTrabajadas || 0); }, 0);
+    var haProg = neb.reduce(function (a, r) { return a + (r.haProgramadas || 0); }, 0);
+    var casasNeb = neb.reduce(function (a, r) { return a + (r.casas || 0); }, 0);
+    var casasLar = lar.reduce(function (a, r) {
+      return a + (r.casasTrabajadas || 0); }, 0);
+    var pctNeb = haProg ? haTrab / haProg * 100 : null;
+    return armar(tema, [
+      'En ' + etiqueta + ' la nebulización lleva ' + fmt(haTrab) +
+        ' hectáreas trabajadas de ' + fmt(haProg) + ' programadas' +
+        (pctNeb != null ? ' (' + fmt(pctNeb, 1) + ' % de la meta)' : '') +
+        ', con ' + fmt(casasNeb) + ' casas. En control larvario van ' +
+        fmt(casasLar) + ' casas trabajadas.',
+      'La meta de nebulización son las hectáreas programadas, así que ' +
+        (pctNeb == null ? 'sin hectáreas programadas en la base no se ' +
+            'puede calcular el porcentaje de avance.'
+          : pctNeb >= 90 ? 'el avance está prácticamente en la meta; ' +
+            'lo que falta es cerrar los sectores pendientes.'
+          : pctNeb >= 60 ? 'el avance va a más de la mitad, pero todavía ' +
+            'queda una parte importante por cubrir.'
+          : 'el avance va bajo contra lo programado y conviene revisar ' +
+            'qué sectores están quedando sin trabajar.'),
+      'Mi recomendación operativa: cruza esta cobertura con el PHMR y ' +
+        'los pendientes de rociado; donde haya manzanas calientes sin ' +
+        'cobertura reciente, ahí va la siguiente jornada de 65 ha.'],
+      tabla(['Componente', 'Trabajado', 'Programado / meta', 'Avance'],
+        [['Nebulización', fmt(haTrab) + ' ha', fmt(haProg) + ' ha',
+          pctNeb == null ? '—' : fmt(pctNeb, 1) + ' %'],
+         ['Control larvario', fmt(casasLar) + ' casas', '—', '—']]));
+  }
+
+  if (tema === 'rendimientos') {
+    var rend = C.rendimientos(datasetsConsulta(), jurs, minsRendimiento());
+    var filasRend = [
+      ['Nebulización', rend.nebulizacion, 'ha por operativo'],
+      ['Rociado', rend.rociado, 'casas por jornada'],
+      ['Larvario', rend.larvario, 'casas por jornada'],
+      ['Entomología', rend.entomologia, 'casas por jornada']];
+    var conDatos = filasRend.filter(function (f) { return f[1].jornadas; });
+    if (!conDatos.length)
+      return faltaBase(tema, 'registros de actividades con jornadas',
+        'las descargas de nebulización, RC/RI, larvario o entomología');
+    var peor = conDatos.slice().sort(function (a, b) {
+      return (a[1].pct == null ? 999 : a[1].pct) -
+        (b[1].pct == null ? 999 : b[1].pct); })[0];
+    return armar(tema, [
+      'En ' + etiqueta + ' el rendimiento contra mínimos CENAPRECE va ' +
+        'así: ' + conDatos.map(function (f) {
+          return f[0] + ' promedia ' + fmt(f[1].promedio, 1) + ' ' + f[2] +
+            ' (mínimo ' + fmt(f[1].minimo) + '), con ' +
+            fmt(f[1].pct, 0) + ' % de jornadas que cumplen';
+        }).join('; ') + '.',
+      'Lo que esto significa es que el componente a reforzar es ' +
+        peor[0] + ', porque es el que menos jornadas cumple el mínimo. ' +
+        'El detalle por persona va por RFC en las tablas de rendimiento ' +
+        'de cada pestaña; aquí te lo resumo sin exponerlo en la respuesta.',
+      'Mi recomendación operativa: revisa en ' + peor[0] +
+        ' las jornadas que no cumplen y si es por zona, equipo o ' +
+        'programación; con eso se decide si es ajuste de rutas o de ' +
+        'acompañamiento al personal.'],
+      tabla(['Componente', 'Promedio', 'Mínimo', 'Cumplen'],
+        conDatos.map(function (f) {
+          return [esc(f[0]), fmt(f[1].promedio, 1) + ' ' + esc(f[2]),
+            fmt(f[1].minimo), fmt(f[1].pct, 0) + ' % de ' +
+              fmt(f[1].jornadas) + ' jornadas'];
+        })));
+  }
+
+  if (tema === 'colonias') {
+    if (!regs('dengue').length && !regs('sinaveDengue').length)
+      return faltaBase(tema, 'la base de casos', 'la base Dengue o SINAVE');
+    var semOviC = datasetAnio('ovitrampas').maxSemana;
+    var colonias = C.coloniasRecomendadas(
+      casosSinaveTodos(), regs('ovitrampas'), semOviC, jurs, POLIGONOS);
+    if (!colonias.length)
+      return armar(tema, ['En ' + etiqueta + ' no salen colonias ' +
+        'prioritarias con los casos recientes de la base.',
+        'Mi recomendación es mantener vigilancia por PHMR y revisar de ' +
+        'nuevo cuando entre la descarga SINAVE de mañana.']);
+    var primera = colonias[0];
+    return armar(tema, [
+      'La colonia a atender primero en ' + etiqueta + ' es ' +
+        primera.colonia + ' (' + nombreJurConsulta(primera.jur) + '), con ' +
+        pluralConsulta(primera.casos, 'caso reciente', 'casos recientes') +
+        (primera.phmr != null ? ' y PHMR de zona ' + fmt(primera.phmr) : '') +
+        '. Le siguen ' + colonias.slice(1, 4).map(function (c) {
+          return c.colonia + ' (' + fmt(c.casos) + ' casos)'; }).join(', ') + '.',
+      'El orden combina casos recientes ponderados por diagnóstico con ' +
+        'el PHMR de la zona, así que no es solo donde hubo más casos: ' +
+        'es donde el riesgo epidemiológico y el entomológico se juntan.',
+      'Mi recomendación operativa: programa ' + primera.colonia +
+        ' primero con larvario y revisión de pendientes de rociado, y ' +
+        'deja las siguientes en ruta de la misma semana.'],
+      tabla(['Colonia', 'Municipio', 'Jur.', 'Casos', 'PHMR zona'],
+        colonias.slice(0, 10).map(function (c) {
+          return [esc(c.colonia), esc(c.municipio), fmt(c.jur),
+            fmt(c.casos), c.phmr == null ? '—' : fmt(c.phmr, 0)];
+        })));
+  }
+
+  if (tema === 'comparativa') {
+    var listaJurs = (jurs && jurs.length > 1) ? jurs
+      : [1, 2, 3, 4, 5, 6, 7, 8];
+    var semOviComp = datasetAnio('ovitrampas').maxSemana;
+    var filasComp = listaJurs.map(function (j) {
+      var p = pendActual([j]);
+      var casosJ = casosSinaveTodos().filter(function (c) {
+        return c.jur === j; });
+      var repJ = C.reporteCasosDia(casosJ, C.fechaHoyLocal());
+      var phmrJ = semOviComp ? C.phmrResumen(regs('ovitrampas'),
+        semOviComp, [j], POLIGONOS) : null;
+      return { jur: j, pendientes: p.pendientes.length,
+        vencidos: p.vencidos.length, probables: repJ.probables,
+        confirmados: repJ.confirmados,
+        phmr: phmrJ && phmrJ.manzanasRevisadas ? phmrJ.phmr : null };
+    });
+    var masPend = filasComp.slice().sort(function (a, b) {
+      return b.pendientes - a.pendientes; })[0];
+    var masPhmr = filasComp.filter(function (f) { return f.phmr != null; })
+      .sort(function (a, b) { return b.phmr - a.phmr; })[0];
+    return armar(tema, [
+      'Comparando ' + listaJurs.map(nombreJurConsulta).join(' contra ') +
+        ': la que más pendientes de rociado trae es ' +
+        nombreJurConsulta(masPend.jur) + ' con ' +
+        pluralConsulta(masPend.pendientes, 'pendiente', 'pendientes') +
+        ' (' + pluralConsulta(masPend.vencidos, 'vencido', 'vencidos') +
+        ' de 72 h)' +
+        (masPhmr ? ', y el PHMR más alto es de ' +
+          nombreJurConsulta(masPhmr.jur) + ' con ' +
+          fmt(masPhmr.phmr, 1) + ' en la semana ' + semOviComp : '') + '.',
+      'Esto significa que la presión operativa no está pareja: donde se ' +
+        'juntan pendientes vencidos y PHMR alto es donde primero se ' +
+        'puede disparar la transmisión si no se atiende.',
+      'Mi recomendación operativa: refuerza primero ' +
+        nombreJurConsulta(masPend.jur) + ' en rociado a caso' +
+        (masPhmr && masPhmr.jur !== masPend.jur
+          ? ' y ' + nombreJurConsulta(masPhmr.jur) +
+            ' en larvario por su PHMR' : ' y larvario en sus manzanas ' +
+            'calientes') + ', y deja la comparativa de abajo como respaldo.'],
+      tabla(['Jurisdicción', 'Pendientes', 'Vencidos 72 h', 'Probables hoy',
+          'Confirmados', 'PHMR'],
+        filasComp.map(function (f) {
+          return [esc(nombreJurConsulta(f.jur)), fmt(f.pendientes),
+            fmt(f.vencidos), fmt(f.probables), fmt(f.confirmados),
+            f.phmr == null ? '—' : fmt(f.phmr, 1)];
+        })));
+  }
+
+  
   var r = resumenParaIA();
-  if (/PENDIENTE|ROCIAD|SIN REPORTE/.test(q))
-    return 'Pendientes de rociado (solo sin ningún reporte): ' +
-      r.pendientesSinReporte + ' — ' + r.pendientesVencidos72h +
-      ' pasaron 72 h sin reporte y ' + r.pendientesPorVencer72h +
-      ' están por cumplirlas. Trabajados fuera de 72 h: ' +
-      r.trabajadosFuera72h + ' (ya tienen rociado, no cuentan). Folios: ' +
-      (r.foliosPendientes.slice(0, 15).map(function (x) { return x.folio; }).join(', ') || 'ninguno') + '.';
-  if (/HOY|NUEVO|NOTIFICAD|RECIENTE/.test(q))
-    return 'Casos notificados hoy: ' + r.casosNotificadosHoy +
-      (r.foliosHoy.length ? '. Folios: ' + r.foliosHoy.join(', ') : '') + '.';
-  if (/PHMR|OVITRAMPA|HUEVECILLO/.test(q))
-    return r.phmrUltimaSemana
-      ? 'PHMR semana ' + r.phmrUltimaSemana.semana + ': ' + r.phmrUltimaSemana.phmr +
-        ', positividad ' + r.phmrUltimaSemana.positividad +
-        ' %. Ovitrampas instaladas en el estado: 15,824 lecturas semanales esperadas.'
-      : 'Sin PHMR: falta importar PRIMARIO_OV.';
-  if (/COLONIA|DONDE|PRIORIDAD|ATENDER|HOTSPOT/.test(q))
-    return 'Colonias prioritarias: ' + (r.coloniasPrioritarias.map(function (c) {
-      return c.colonia + ' (JS' + c.jur + ', ' + c.casos + ' casos' +
-        (c.phmr == null ? '' : ', PHMR ' + c.phmr) + ')';
-    }).join('; ') || 'sin datos') + '.';
-  if (/INSUMO|CADUC/.test(q))
-    return 'Insumos por caducar en 90 días: ' + r.insumosPorCaducar90d +
-      '. Revisa el semáforo en Insumos.';
-  if (/CASO|CONFIRMADO|SINAVE/.test(q))
-    return 'Año ' + r.anio + ': ' + r.casosSinave + ' casos SINAVE en tus ' +
-      'jurisdicciones, ' + r.confirmadosFinal +
-      ' confirmados por diagnóstico final. Hoy: ' + r.casosNotificadosHoy + '.';
-  return 'Análisis local: ' + analisisLocalIA().map(function (p) {
-    return p.replace(/<[^>]+>/g, '');
-  }).join(' ');
+  var semResumen = datasetAnio('ovitrampas').maxSemana;
+  var phmrRes = semResumen ? C.phmrResumen(regs('ovitrampas'),
+    semResumen, jurs, POLIGONOS) : null;
+  var pendRes = pendActual(jurs);
+  return armar('resumen', [
+    'Te resumo cómo va ' + etiqueta + ': hay ' +
+      pluralConsulta(pendRes.pendientes.length, 'pendiente', 'pendientes') +
+      ' de rociado sin ningún reporte (' +
+      fmt(pendRes.vencidos.length) + ' vencidos de 72 h), ' +
+      pluralConsulta(r.casosNotificadosHoy, 'caso notificado hoy',
+        'casos notificados hoy') + ' en la base y ' +
+      fmt(r.confirmadosFinal) + ' confirmados por diagnóstico final ' +
+      'en el año ' + r.anio + '.' +
+      (phmrRes && phmrRes.manzanasRevisadas
+        ? ' El PHMR de la semana ' + semResumen + ' va en ' +
+          fmt(phmrRes.phmr, 1) + ' con ' + fmt(phmrRes.positividad, 1) +
+          ' % de positividad.' : ''),
+    'Lo más urgente de atender es ' + (pendRes.vencidos.length
+      ? 'los pendientes vencidos de 72 h, empezando por el folio más viejo'
+      : pendRes.pendientes.length
+        ? 'que los pendientes en tiempo no se venzan'
+        : 'mantener la vigilancia, porque no hay pendientes sin reporte') +
+      (r.insumosPorCaducar90d
+        ? ', y no perder de vista los ' + fmt(r.insumosPorCaducar90d) +
+          ' insumos que caducan en 90 días' : '') + '.',
+    'Si quieres, pregúntame por pendientes, casos de hoy, PHMR, ' +
+      'insecticida restante, coberturas, rendimientos o una comparativa ' +
+      'entre jurisdicciones, y te respondo con el detalle de esa parte.']);
+}
+function responderLocal(pregunta) {
+  return respuestaConsulta(pregunta).texto;
+}
+function htmlRespuestaConsulta(item) {
+  var parrafos = String(item.texto || '').split(/\n\n+/).map(function (p) {
+    return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join('');
+  return '<div class="consulta-turno">' +
+    (item.pregunta ? '<div class="consulta-pregunta-usuario">' +
+      esc(item.pregunta) + '</div>' : '') +
+    '<div class="consulta-respuesta-texto">' + parrafos + '</div>' +
+    (item.tabla ? '<div class="consulta-respaldo">' + item.tabla + '</div>' : '') +
+    '</div>';
 }
 function preguntarIAEnLinea(pregunta) {
   var llave = (estado.ajustes.llaveIA || '').trim();
   var modelo = (estado.ajustes.modeloIA || 'gemini-3.5-flash-lite').trim();
   if (!llave) return Promise.reject(new Error('sin-llave'));
   var prompt = 'Eres analista de control de vectores en Nuevo León. ' +
-    'Responde en español, breve y accionable, solo con estos datos ' +
-    'agregados (sin datos personales). Pendiente de rociado = solo ' +
-    'casos sin ningún reporte; trabajados fuera de 72 h ya tienen ' +
-    'rociado. Datos: ' + JSON.stringify(resumenParaIA()) +
+    'Responde en español como una conversación clara, en 3 o 4 ' +
+    'párrafos: saludo breve, respuesta directa a la pregunta, ' +
+    'explicación con las cifras, qué significa y una recomendación ' +
+    'operativa. Solo con estos datos agregados (sin datos personales). ' +
+    'Definiciones exactas: pendiente de rociado = solo casos sin ' +
+    'ningún reporte (ausente/no localizado/renuente ya es acción; ' +
+    'trabajados fuera de 72 h ya tienen rociado); folio de caso = ' +
+    'VEC_ID; probables de hoy = capturados el día anterior; ' +
+    'autóctono/foráneo por residencia más criterio médico de ' +
+    'epidemiología; PHMR = huevecillos por manzana revisada; folio ' +
+    'de gasto = el del insecticida utilizado. Datos: ' +
+    JSON.stringify(resumenParaIA()) +
     '\nPregunta: ' + pregunta;
   return fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
       encodeURIComponent(modelo) + ':generateContent', {
@@ -11941,24 +12416,35 @@ function secConsulta() {
   var manzanasCalientes = semOvi
     ? C.phmrPorManzana(regs('ovitrampas'), semOvi, jurs, POLIGONOS).slice(0, 15) : [];
   var conLlave = !!(estado.ajustes.llaveIA || '').trim();
+  var sugeridas = ['¿Qué pendientes de rociado hay?',
+    '¿Cómo van los casos de hoy?', '¿Cómo está el PHMR?',
+    '¿Qué insecticida queda y qué caduca?',
+    '¿Cómo va la cobertura de nebulización?',
+    '¿Qué colonia atender primero?',
+    'Compara Guadalupe contra Montemorelos'];
   var html = '<h2>Consulta IA</h2>' +
-    '<p class="t-detalle">Análisis para decidir, generado en el teléfono ' +
-    'desde tus bases. ' + (conLlave
-      ? 'Llave de IA conectada: la pregunta también puede ir en línea con ' +
-        'solo datos agregados y folios operativos.'
-      : 'Sin llave: responde local, sin internet. Puedes conectar tu ' +
-        'propia llave en Ajustes para preguntas libres en línea.') + '</p>' +
-    tarjetaAnalisisConsulta(analisisLocalIA()) +
-    bloqueCasosHoy() +
-    '<h3>Pregunta</h3><div class="formulario">' +
+    '<p class="t-detalle">Pregunta y te respondo en texto, como una ' +
+    'conversación, con las cifras de tus bases. Responde local en el ' +
+    'teléfono, sin internet y sin datos de pacientes. ' + (conLlave
+      ? 'También puedes responder en línea con tu propia llave, solo ' +
+        'con datos agregados y folios operativos.'
+      : 'Si conectas tu propia llave en Ajustes, también puede ' +
+        'responder en línea; no hace falta para usarla.') + '</p>' +
+    '<div class="formulario">' +
     '<label>Tu pregunta<input id="consulta-pregunta" type="text" ' +
-    'placeholder="Ej. ¿qué pendientes hay?, ¿qué colonia atender primero?"></label>' +
-    '<button class="btn" id="consulta-local">Responder local</button>' +
+    'placeholder="Ej. ¿qué pendientes hay en Guadalupe?"></label>' +
+    '<div class="consulta-sugeridas">' + sugeridas.map(function (p) {
+      return '<button type="button" class="chip" data-consulta-sugerida="' +
+        esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
+    '<button class="btn" id="consulta-local">Preguntar</button>' +
     '<button class="btn-mini" id="consulta-linea"' +
     (conLlave ? '' : ' disabled') + '>Responder en línea con mi llave</button>' +
     '<div id="consulta-respuesta">' +
-    (consultaRespuesta ? '<p>' + esc(consultaRespuesta) + '</p>' : '') +
+    consultaHistorial.map(htmlRespuestaConsulta).join('') +
     '</div></div>' +
+    '<h3>Resumen para decidir</h3>' +
+    tarjetaAnalisisConsulta(analisisLocalIA()) +
+    bloqueCasosHoy() +
     '<h3>Colonias a trabajar (casos recientes + PHMR)</h3>' +
     (colonias.length ? tabla(['Colonia', 'Municipio', 'Jur.', 'Casos', 'Alarma', 'Graves', 'PHMR zona'],
       colonias.slice(0, 20).map(function (c) {
@@ -14019,26 +14505,66 @@ function enlazar() {
       descargarImagenHQ(b.dataset.descargarGrafica, b.dataset.tituloGrafica);
     };
   });
+  function pintarHistorialConsulta() {
+    var el = $('#consulta-respuesta');
+    if (el) {
+      el.innerHTML = consultaHistorial.map(htmlRespuestaConsulta).join('');
+      var ultimo = el.lastElementChild;
+      if (ultimo && ultimo.scrollIntoView)
+        ultimo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+  function preguntarConsultaLocal(pregunta) {
+    pregunta = (pregunta || '').trim();
+    if (!pregunta) pregunta = '¿Cómo va todo?';
+    var r = respuestaConsulta(pregunta);
+    consultaRespuesta = r.texto;
+    consultaHistorial.push({ pregunta: pregunta, texto: r.texto,
+      tabla: r.tabla });
+    if (consultaHistorial.length > 12)
+      consultaHistorial = consultaHistorial.slice(-12);
+    pintarHistorialConsulta();
+  }
   var btnLocal = $('#consulta-local');
   if (btnLocal) btnLocal.onclick = function () {
-    consultaRespuesta = responderLocal(($('#consulta-pregunta') || {}).value || '');
-    var el = $('#consulta-respuesta');
-    if (el) el.innerHTML = '<p>' + esc(consultaRespuesta) + '</p>';
+    preguntarConsultaLocal(($('#consulta-pregunta') || {}).value || '');
   };
+  var inputConsulta = $('#consulta-pregunta');
+  if (inputConsulta) inputConsulta.onkeydown = function (ev) {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      preguntarConsultaLocal(inputConsulta.value || '');
+    }
+  };
+  $$('[data-consulta-sugerida]').forEach(function (b) {
+    b.onclick = function () {
+      var inp = $('#consulta-pregunta');
+      if (inp) inp.value = b.dataset.consultaSugerida;
+      preguntarConsultaLocal(b.dataset.consultaSugerida);
+    };
+  });
   var btnLinea = $('#consulta-linea');
   if (btnLinea) btnLinea.onclick = function () {
+    var pregunta = (($('#consulta-pregunta') || {}).value || '').trim() ||
+      '¿Cómo va todo?';
     var el = $('#consulta-respuesta');
-    if (el) el.innerHTML = '<p>Consultando en línea…</p>';
-    preguntarIAEnLinea(($('#consulta-pregunta') || {}).value || '')
+    if (el) el.innerHTML = consultaHistorial.map(htmlRespuestaConsulta).join('') +
+      '<div class="consulta-turno"><div class="consulta-pregunta-usuario">' +
+      esc(pregunta) + '</div><div class="consulta-respuesta-texto">' +
+      '<p>Consultando en línea…</p></div></div>';
+    preguntarIAEnLinea(pregunta)
       .then(function (texto) {
         consultaRespuesta = texto;
-        if (el) el.innerHTML = '<p>' + esc(texto) + '</p>';
+        consultaHistorial.push({ pregunta: pregunta, texto: texto, tabla: '' });
+        pintarHistorialConsulta();
       }).catch(function (e) {
-        var msg = 'No se pudo consultar en línea (' + e.message +
-          '). Te respondo local: ' +
-          responderLocal(($('#consulta-pregunta') || {}).value || '');
-        consultaRespuesta = msg;
-        if (el) el.innerHTML = '<p>' + esc(msg) + '</p>';
+        var r = respuestaConsulta(pregunta);
+        var texto = 'No se pudo consultar en línea (' + e.message +
+          '), así que te respondo local.\n\n' + r.texto;
+        consultaRespuesta = texto;
+        consultaHistorial.push({ pregunta: pregunta, texto: texto,
+          tabla: r.tabla });
+        pintarHistorialConsulta();
       });
   };
   var guardarIA = $('#guardar-ia');
