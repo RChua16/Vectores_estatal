@@ -1,8 +1,8 @@
 {
-  "versionCode": 43,
-  "versionName": "3.22",
-  "cambios": "Nueva letra: títulos Manrope y texto/cifras Inter, en claro y oscuro",
+  "versionCode": 44,
+  "versionName": "3.23",
+  "cambios": "Consulta IA conversacional como RHEMA y Widget C mensaje del día con mini tabla",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "8ae2b528e1f9c93e636018a6222c7d3757429f148e52cb48f4e65ec5894f9aba",
-  "tamano": 3360628
+  "sha256": "44c21ae2650e0ddc0c122e5d1ee7e82e478fd568a767c28f74cfb093ed39b891",
+  "tamano": 3373239
 }
