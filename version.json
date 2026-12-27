@@ -1,8 +1,8 @@
 {
-  "versionCode": 44,
-  "versionName": "3.23",
-  "cambios": "Consulta IA conversacional como RHEMA y Widget C mensaje del día con mini tabla",
+  "versionCode": 45,
+  "versionName": "3.24",
+  "cambios": "Revisión de actualizaciones en segundo plano cada 6 horas con aviso en la barra, sin abrir la app",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "44c21ae2650e0ddc0c122e5d1ee7e82e478fd568a767c28f74cfb093ed39b891",
+  "sha256": "99a0f6479b29f916d767f9a42ab3ece671539a5cc3f0cfc3aadb9b225b653e42",
   "tamano": 3373239
 }
