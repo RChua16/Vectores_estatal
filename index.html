@@ -6713,6 +6713,47 @@ function fechaCorta(iso) {
 
 function actualizarWidgetSinave(nuevos, confirmados, fecha) {
   if (!(window.TableroNative && window.TableroNative.setSinaveWidget)) return;
+  
+  var casos = regsRecientes('sinaveDengue').length
+    ? regsRecientes('sinaveDengue') : regsRecientes('dengue');
+  var fechaDescarga = fecha || estado.ajustes.sinaveUltimaDescarga ||
+    C.fechaHoyLocal();
+  var rep = C.reporteCasosDia(casos, fechaDescarga);
+  if (window.TableroNative.setSinaveWidgetMensaje) {
+    var nombresCortos = { 1: 'JS1 Mty. Norte', 2: 'JS2 Mty. Centro',
+      3: 'JS3 Mty. Sur', 4: 'JS4 Guadalupe', 5: 'JS5 Sabinas H.',
+      6: 'JS6 Cadereyta', 7: 'JS7 Montemorelos', 8: 'JS8 Dr. Arroyo' };
+    var autoPorJur = {}, forPorJur = {};
+    casos.forEach(function (c) {
+      if (!C.esConfirmadoFinal(c) || !(c.jur >= 1 && c.jur <= 8)) return;
+      if (C.esForaneoConfirmado(c)) forPorJur[c.jur] = (forPorJur[c.jur] || 0) + 1;
+      else autoPorJur[c.jur] = (autoPorJur[c.jur] || 0) + 1;
+    });
+    function celda(n) {
+      var t = String(n);
+      while (t.length < 5) t = ' ' + t;
+      return t;
+    }
+    var filas = rep.filas.filter(function (f) {
+      return f.probables.total || autoPorJur[f.jur] || forPorJur[f.jur];
+    }).sort(function (a, b) {
+      return (b.probables.total - a.probables.total) ||
+        ((autoPorJur[b.jur] || 0) - (autoPorJur[a.jur] || 0));
+    }).slice(0, 6).map(function (f) {
+      var nombre = nombresCortos[f.jur];
+      while (nombre.length < 16) nombre += ' ';
+      return nombre + celda(f.probables.total) +
+        celda(autoPorJur[f.jur] || 0) + celda(forPorJur[f.jur] || 0);
+    });
+    var tablaWidget = 'Jurisdicción     Prob. Autóc. Forán.\n' +
+      (filas.length ? filas.join('\n') + '\n' : '') +
+      'Total            ' + celda(rep.probables) + celda(rep.autoctonos) +
+      celda(rep.foraneos);
+    window.TableroNative.setSinaveWidgetMensaje(rep.probables,
+      rep.autoctonos, rep.foraneos, fechaDescarga, tablaWidget,
+      C.textoMensajeCasosHoy(rep));
+    return;
+  }
   var r = C.resumenCambiosSinave(nuevos || [], confirmados || []);
   function det(g) {
     return [['Dengue', g.porPadecimiento.Dengue.total],
@@ -6722,8 +6763,7 @@ function actualizarWidgetSinave(nuevos, confirmados, fecha) {
       .map(function (x) { return x[0] + ' ' + x[1]; }).join(' \u00b7 ');
   }
   window.TableroNative.setSinaveWidget(r.nuevos.total, r.confirmados.total,
-    fecha || estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal(),
-    det(r.nuevos), det(r.confirmados));
+    fechaDescarga, det(r.nuevos), det(r.confirmados));
 }
 function esIOS() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
