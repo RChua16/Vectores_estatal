@@ -6559,6 +6559,7 @@ var estado = {
   catalogoAprendido: {}, 
   existencias: [],
   clima: {},        
+  historialBases: [], 
   seccion: 'inicio'
 };
 function jursActivas() {
@@ -6699,6 +6700,40 @@ function catalogoOvCompleto() {
   });
   _catalogoOvCompletoCache = out;
   return out;
+}
+
+function registrarCambioBase(tipo, anio, archivo, antes, despues) {
+  if (!Array.isArray(estado.historialBases)) estado.historialBases = [];
+  estado.historialBases.unshift({
+    fecha: new Date().toISOString(),
+    base: (typeof NOMBRES_TIPO !== 'undefined' && NOMBRES_TIPO[tipo]) || tipo,
+    tipo: tipo, anio: anio, archivo: archivo || '',
+    antes: antes == null ? null : antes, despues: despues });
+  estado.historialBases = estado.historialBases.slice(0, 200);
+  kvSet('historialBases', estado.historialBases)
+    .catch(function () {  });
+}
+function bloqueHistorialBases(limite) {
+  var lista = (estado.historialBases || []).slice(0, limite || 30);
+  var html = '<h3>Historial de cambios de bases</h3>';
+  if (!lista.length)
+    return html + '<p class="t-detalle">Aún no hay cambios ' +
+      'registrados. Desde esta versión, cada sincronización o ' +
+      'importación anota qué base cambió, cuándo y cuántos ' +
+      'registros tenía antes y después.</p>';
+  return html + '<p class="t-detalle">Últimos cambios al ' +
+    'sincronizar o importar, del más reciente al más antiguo.</p>' +
+    tabla(['Fecha', 'Base', 'Registros antes → después', 'Archivo'],
+      lista.map(function (e) {
+        var dif = (e.antes == null) ? 'nueva'
+          : (e.despues - e.antes > 0 ? '+' : '') +
+            fmt(e.despues - e.antes);
+        return [esc(String(e.fecha || '').slice(0, 16).replace('T', ' ')),
+          esc(e.base) + ' ' + esc(e.anio || ''),
+          (e.antes == null ? '—' : fmt(e.antes)) + ' → <b>' +
+            fmt(e.despues) + '</b> (' + dif + ')',
+          esc(e.archivo || '—')];
+      }));
 }
 function guardarAjustes() {
   return kvSet('ajustes', estado.ajustes).catch(function () {  });
@@ -7110,6 +7145,10 @@ function importarPrimarioOv(file, salida) {
         : (ds.stats.anioSugerido || new Date().getFullYear());
       if (!estado.datos.ovitrampas) estado.datos.ovitrampas = { anios: {} };
       if (!estado.datos.ovitrampas.anios) estado.datos.ovitrampas.anios = {};
+      var antesOv = estado.datos.ovitrampas.anios[anio]
+        ? (estado.datos.ovitrampas.anios[anio].registros || []).length : null;
+      registrarCambioBase('ovitrampas', anio, file.name, antesOv,
+        ds.registros.length);
       estado.datos.ovitrampas.anios[anio] = {
         registros: ds.registros, maxSemana: ds.maxSemana, fuente: 'primario',
         importado: new Date().toISOString(), archivo: file.name,
@@ -7377,6 +7416,11 @@ function importarItems(items, salida, opciones) {
                 }
               }
             }
+            var antesBase = estado.datos[r.tipo].anios[anio]
+              ? (estado.datos[r.tipo].anios[anio].registros || []).length
+              : null;
+            registrarCambioBase(r.tipo, anio, file.name, antesBase,
+              registros.length);
             estado.datos[r.tipo].anios[anio] = { registros: registros, maxSemana: maxSem,
               fuente: r.fuente || null,
               
@@ -9791,7 +9835,35 @@ function bloqueComparativa() {
     tarjeta('PHMR · vs semana pasada', '', phmrHtml) + '</div>';
 }
 
-function bloqueRutaDia() {
+var rutaCampo = { solicitada: false, origen: 'centro', punto: '',
+  ubicacion: null, error: '' };
+function distanciaKmRuta(lon1, lat1, lon2, lat2) {
+  var R = 6371, rad = Math.PI / 180;
+  var dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function rutaDesdeOrigen(puntos, origen) {
+  var restantes = (puntos || []).filter(function (p) {
+    return p && p.lon != null && p.lat != null; }).slice();
+  var actual = origen, orden = [], total = 0;
+  while (restantes.length) {
+    var idx = 0, mejor = Infinity;
+    restantes.forEach(function (p, i) {
+      var d = distanciaKmRuta(actual.lon, actual.lat, p.lon, p.lat);
+      if (d < mejor) { mejor = d; idx = i; }
+    });
+    var siguiente = restantes.splice(idx, 1)[0];
+    total += mejor;
+    orden.push(Object.assign({}, siguiente,
+      { tramoKm: mejor, acumuladoKm: total }));
+    actual = siguiente;
+  }
+  return { orden: orden, totalKm: total };
+}
+function pendientesConCoord() {
   var pend = pendActual(jursAsignadas());
   var coord = {};
   regs('casosGeo').forEach(function (c) { coord[c.folio] = c; });
@@ -9802,30 +9874,72 @@ function bloqueRutaDia() {
     var c = coord[p.folio];
     return Object.assign({}, p, { lon: c.lon, lat: c.lat });
   });
-  var sinCoord = pend.pendientes.length - conCoord.length;
+  return { pend: pend, conCoord: conCoord,
+    sinCoord: pend.pendientes.length - conCoord.length };
+}
+function bloqueRutaDia() {
+  var datos = pendientesConCoord();
+  var conCoord = datos.conCoord;
   var html = '<div class="tarjeta ruta-dia">' +
-    '<label class="interruptor"><input type="checkbox" ' +
-    'id="planear-ruta"' + (estado.ajustes.planearRuta ? ' checked' : '') +
-    '> <b>Planear ruta del día</b> <span class="t-detalle">' +
-    'pendientes sin rociado ordenados por cercanía (' +
-    fmt(conCoord.length) + ' con ubicación' +
-    (sinCoord ? ', ' + fmt(sinCoord) + ' sin coordenadas' : '') +
-    ')</span></label>';
-  if (!estado.ajustes.planearRuta) return html + '</div>';
+    '<h3 style="margin-top:0">Ruta de campo por cercanía</h3>' +
+    '<p class="t-detalle">Pendientes sin rociado ordenados por ' +
+    'distancia (' + fmt(conCoord.length) + ' con ubicación' +
+    (datos.sinCoord ? ', ' + fmt(datos.sinCoord) +
+      ' sin coordenadas' : '') + '). <b>Solo se calcula cuando la ' +
+    'pides</b>; tu ubicación se solicita únicamente al tocar el ' +
+    'botón si eliges esa opción.</p>' +
+    '<div class="controles">' +
+    '<label>Ordenar desde <select id="ruta-origen">' +
+    [['centro', 'Centro de la zona'],
+     ['ubicacion', 'Mi ubicación actual'],
+     ['punto', 'Un punto elegido (colonia pendiente)']].map(function (o) {
+      return '<option value="' + o[0] + '"' +
+        (rutaCampo.origen === o[0] ? ' selected' : '') + '>' + o[1] +
+        '</option>';
+    }).join('') + '</select></label>' +
+    '<label>Punto elegido <select id="ruta-punto">' +
+    conCoord.slice(0, 60).map(function (p) {
+      var clave = p.lon + ',' + p.lat;
+      return '<option value="' + clave + '"' +
+        (rutaCampo.punto === clave ? ' selected' : '') + '>' +
+        esc(p.colonia || 'Sin colonia') + ' · ' +
+        esc(p.municipio || '') + '</option>';
+    }).join('') + '</select></label>' +
+    '<button class="btn" id="pedir-ruta">' +
+    'Ordenar ruta por cercanía</button>' +
+    (rutaCampo.error ? '<p class="alerta">' + esc(rutaCampo.error) +
+      '</p>' : '') + '</div>';
+  if (!rutaCampo.solicitada)
+    return html + '<p class="t-detalle">La ruta no se ha pedido ' +
+      'en esta visita.</p></div>';
   if (!conCoord.length)
     return html + '<p class="t-detalle">No hay pendientes con ' +
       'coordenadas para armar la ruta.</p></div>';
-  var ruta = C.rutaCercania(conCoord);
-  html += '<p class="t-detalle">Orden sugerido por cercanía · ' +
-    'recorrido aprox. <b>' + fmt(ruta.totalKm, 1) + ' km</b> entre ' +
-    'puntos (línea recta).</p>' +
+  var origen, etiquetaOrigen;
+  if (rutaCampo.origen === 'ubicacion' && rutaCampo.ubicacion) {
+    origen = rutaCampo.ubicacion; etiquetaOrigen = 'tu ubicación';
+  } else if (rutaCampo.origen === 'punto' && rutaCampo.punto) {
+    var partes = rutaCampo.punto.split(',').map(Number);
+    origen = { lon: partes[0], lat: partes[1] };
+    etiquetaOrigen = 'el punto elegido';
+  } else {
+    origen = { lon: conCoord.reduce(function (a, p) { return a + p.lon; }, 0) /
+        conCoord.length,
+      lat: conCoord.reduce(function (a, p) { return a + p.lat; }, 0) /
+        conCoord.length };
+    etiquetaOrigen = 'el centro de la zona';
+  }
+  var ruta = rutaDesdeOrigen(conCoord, origen);
+  html += '<p class="t-detalle">Orden por cercanía desde ' +
+    etiquetaOrigen + ' · recorrido aprox. <b>' +
+    fmt(ruta.totalKm, 1) + ' km</b> entre puntos (línea recta).</p>' +
     tabla(['Orden', 'Folio', 'Colonia', 'Municipio', 'Estado', 'Tramo'],
       ruta.orden.map(function (p, i) {
         return [fmt(i + 1), esc(p.folio), esc(p.colonia || '—'),
           esc(p.municipio || '—'),
           p.estado === 'vencido' ? '<b class="rojo">vencido 72 h</b>'
             : p.estado === 'porVencer' ? 'por vencer' : 'en tiempo',
-          i === 0 ? 'inicio' : fmt(p.tramoKm, 1) + ' km'];
+          fmt(p.tramoKm, 1) + ' km'];
       }));
   var paradas = ruta.orden.slice(0, 10);
   var destino = paradas[paradas.length - 1];
@@ -9843,7 +9957,6 @@ function bloqueRutaDia() {
         'el resto sigue en la lista.</span>' : '') + '</p></div>';
   return html;
 }
-
 function secInicio() {
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
@@ -14647,7 +14760,7 @@ function secImportar() {
       ? '<p class="alerta">Último intento automático: ' +
         esc(estado.ajustes.driveUltimoError) + '</p>' : '') +
     '</div><div id="drive-salida"></div>');
-  return html;
+  return html + bloqueHistorialBases(30);
 }
 
 function secAjustes() {
@@ -14950,10 +15063,31 @@ function enlazar() {
   };
   var btnKml = $('#descargar-kml');
   if (btnKml) btnKml.onclick = descargarKMLMapa;
-  var chkRuta = $('#planear-ruta');
-  if (chkRuta) chkRuta.onchange = function () {
-    estado.ajustes.planearRuta = chkRuta.checked;
-    guardarAjustes(); render();
+  var btnPedirRuta = $('#pedir-ruta');
+  if (btnPedirRuta) btnPedirRuta.onclick = function () {
+    rutaCampo.origen = ($('#ruta-origen') || {}).value || 'centro';
+    rutaCampo.punto = ($('#ruta-punto') || {}).value || '';
+    rutaCampo.error = '';
+    if (rutaCampo.origen === 'ubicacion') {
+      if (!navigator.geolocation) {
+        rutaCampo.error = 'Este equipo no da ubicación; elige el ' +
+          'centro de la zona o un punto.';
+        rutaCampo.solicitada = false; render(); return;
+      }
+      btnPedirRuta.textContent = 'Obteniendo tu ubicación…';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        rutaCampo.ubicacion = { lon: pos.coords.longitude,
+          lat: pos.coords.latitude };
+        rutaCampo.solicitada = true; render();
+      }, function () {
+        rutaCampo.error = 'No se pudo obtener tu ubicación ' +
+          '(permiso o GPS). Elige el centro de la zona o un punto.';
+        rutaCampo.solicitada = false; render();
+      }, { timeout: 12000, maximumAge: 60000 });
+      return;
+    }
+    rutaCampo.solicitada = true;
+    render();
   };
   var btnRuta = $('#abrir-ruta-maps');
   if (btnRuta) btnRuta.onclick = function () {
@@ -15507,10 +15641,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.31';
+var VERSION_APP = '3.32';
 var NOVEDADES_APP = [
-  'Modo presentación en Inicio: pantalla limpia y grande por jurisdicción para proyectar o compartir, solo cifras agregadas sin folios ni datos sensibles.',
-  'Resumen semanal automático en Inicio: semana actual contra la anterior (casos, confirmados, PHMR, hectáreas, rociado y larvario), compartible como texto.'];
+  'Historial de cambios de bases en Importar: qué base cambió al sincronizar o importar, fecha, archivo y registros antes y después.',
+  'Ruta de campo por cercanía solo al pedirla con su botón: ordena pendientes desde tu ubicación o un punto elegido; nunca se calcula sola.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
@@ -15581,7 +15715,7 @@ if (window.matchMedia)
   window.matchMedia('(prefers-color-scheme: dark)')
     .addEventListener('change', aplicarTema);
 
-Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv')])
+Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv'), kvGet('historialBases')])
   .then(function (vals) {
   if (vals[0]) estado.datos = vals[0];
   migrarDatos();
@@ -15592,6 +15726,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
   if (vals[4]) estado.catalogoAprendido = vals[4];
+  if (Array.isArray(vals[5])) estado.historialBases = vals[5];
   
   if (rellenarCoordenadasPrimario() > 0) guardarDatos();
   if (window.TableroNative && window.TableroNative.setMorningSync)
