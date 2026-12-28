@@ -1,8 +1,8 @@
 {
-  "versionCode": 56,
-  "versionName": "3.35",
-  "cambios": "Modo sin internet reforzado y tablero por rol desde la cuenta",
+  "versionCode": 57,
+  "versionName": "3.36",
+  "cambios": "Impacto Hotspot: PHMR antes y después de nebulizar",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "296254c308a23638e7eafcd92fbd83352cb199fb047326d2786800a9ed2847bb",
+  "sha256": "24b6cfb19ebe5dd05ad3084959313d015b1752267103fea31f55d7c0da9a2fff",
   "tamano": 3393719
 }
