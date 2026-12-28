@@ -13430,10 +13430,25 @@ function puntosGeorref() {
         colonia: d.colonia || '', municipio: d.municipio || '' };
     });
 }
+
+function claveMunicipio(m) {
+  return C.norm(m || '')
+    .replace(/\s+(NVO LEON|NUEVO LEON|NL)$/, '')
+    .replace(/^(GRAL\.?|GENERAL)\s+/, 'GRAL ')
+    .replace(/\s+/g, ' ').trim();
+}
+function poligonosDeMunicipio(m) {
+  var clave = claveMunicipio(m);
+  return POLIGONOS.filter(function (pp) {
+    return claveMunicipio(pp.n) === clave ||
+      claveMunicipio(pp.n).indexOf(clave + ' ') === 0; });
+}
 function puntosGeorrefFiltrados() {
   return puntosGeorref().filter(function (pt) {
     return (!filtroGeorref.diag || pt.diag === filtroGeorref.diag) &&
-      (!filtroGeorref.semana || +pt.sem === +filtroGeorref.semana);
+      (!filtroGeorref.semana || +pt.sem === +filtroGeorref.semana) &&
+      (!animCasos.municipio ||
+        claveMunicipio(pt.municipio) === claveMunicipio(animCasos.municipio));
   });
 }
 function dibujarGraficaGeorref(canvas, filas, anio) {
@@ -13508,17 +13523,16 @@ function dibujarMapaGeorref() {
   var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
   
   var poligonosVista = animCasos.municipio
-    ? POLIGONOS.filter(function (pp) {
-        return C.norm(pp.n) === C.norm(animCasos.municipio); })
+    ? poligonosDeMunicipio(animCasos.municipio)
     : POLIGONOS.filter(function (pp) {
         return !jurs || jurs.indexOf(pp.j) >= 0; });
   if (!poligonosVista.length && animCasos.municipio) {
-    marcos.forEach(function (marco) { marco.puntos.forEach(function (pt) {
+    puntos.forEach(function (pt) {
       if (pt.lon < minLon) minLon = pt.lon;
       if (pt.lon > maxLon) maxLon = pt.lon;
       if (pt.lat < minLat) minLat = pt.lat;
       if (pt.lat > maxLat) maxLat = pt.lat;
-    }); });
+    });
     if (minLon <= maxLon) {
       var padLon = Math.max(0.03, (maxLon - minLon) * 0.25);
       var padLat = Math.max(0.03, (maxLat - minLat) * 0.25);
@@ -13581,9 +13595,32 @@ function dibujarMapaGeorref() {
     ctx.fillText('Sin casos con coordenadas para estos filtros.', w / 2, h / 2);
     ctx.textAlign = 'left';
   }
+  
+  var leyW = Math.min(270, w - 24), leyH = 92;
+  var leyX = 12, leyY = h - leyH - 12;
+  ctx.fillStyle = 'rgba(255,255,255,0.93)';
+  ctx.fillRect(leyX, leyY, leyW, leyH);
+  ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 1.2;
+  ctx.strokeRect(leyX, leyY, leyW, leyH);
+  ctx.fillStyle = '#17323a'; ctx.textAlign = 'left';
+  ctx.font = 'bold 13px Inter, system-ui, sans-serif';
+  ctx.fillText(animCasos.municipio || 'Todos los municipios',
+    leyX + 10, leyY + 20);
+  ctx.font = '12px Inter, system-ui, sans-serif';
+  ctx.fillText(fmt(puntos.length) + ' casos con coordenadas',
+    leyX + 10, leyY + 38);
+  [['#b71c1c', 'Grave'], ['#ef6c00', 'Con alarma'],
+   ['#f9a825', 'No grave'], ['#78909c', 'Otros']].forEach(function (op, i) {
+    var lx = leyX + 10 + (i % 2) * 125, ly = leyY + 58 + Math.floor(i / 2) * 18;
+    ctx.beginPath(); ctx.arc(lx + 5, ly - 4, 5, 0, 7);
+    ctx.fillStyle = op[0]; ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#17323a'; ctx.fillText(op[1], lx + 15, ly);
+  });
   var info = $('#mapa-georref-info');
   if (info) info.textContent = fmt(puntos.length) +
     ' casos con coordenadas en el mapa' +
+    (animCasos.municipio ? ' · municipio: ' + animCasos.municipio : '') +
     (filtroGeorref.diag ? ' · diagnóstico: ' + filtroGeorref.diag : '') +
     (filtroGeorref.semana ? ' · semana ' + filtroGeorref.semana : '') +
     '. Rojo grave, naranja alarma, amarillo no grave.';
@@ -13604,7 +13641,7 @@ function marcosCasos() {
   var puntos = puntosGeorref().filter(function (pt) {
     return (pt.sem != null || pt.fecha) &&
       (!animCasos.municipio ||
-        C.norm(pt.municipio) === C.norm(animCasos.municipio));
+        claveMunicipio(pt.municipio) === claveMunicipio(animCasos.municipio));
   });
   var anio = anioActivo(), grupos = {};
   puntos.forEach(function (pt) {
@@ -13644,13 +13681,30 @@ function dibujarFrameCasos(ctx, w, h, marcos, indice) {
   var jurs = jursActivas();
   ctx.fillStyle = '#eef3f1'; ctx.fillRect(0, 0, w, h);
   var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
-  POLIGONOS.filter(function (pp) {
-    return !jurs || jurs.indexOf(pp.j) >= 0;
-  }).forEach(function (pp) { pp.r.forEach(function (ring) {
+  
+  var poligonosFrame = animCasos.municipio
+    ? poligonosDeMunicipio(animCasos.municipio)
+    : POLIGONOS.filter(function (pp) {
+        return !jurs || jurs.indexOf(pp.j) >= 0; });
+  poligonosFrame.forEach(function (pp) { pp.r.forEach(function (ring) {
     ring.forEach(function (pt) {
       if (pt[0] < minLon) minLon = pt[0]; if (pt[0] > maxLon) maxLon = pt[0];
       if (pt[1] < minLat) minLat = pt[1]; if (pt[1] > maxLat) maxLat = pt[1];
     }); }); });
+  if (minLon > maxLon && animCasos.municipio) {
+    marcos.forEach(function (marco) { marco.puntos.forEach(function (pt) {
+      if (pt.lon < minLon) minLon = pt.lon;
+      if (pt.lon > maxLon) maxLon = pt.lon;
+      if (pt.lat < minLat) minLat = pt.lat;
+      if (pt.lat > maxLat) maxLat = pt.lat;
+    }); });
+    if (minLon <= maxLon) {
+      var padLonF = Math.max(0.03, (maxLon - minLon) * 0.25);
+      var padLatF = Math.max(0.03, (maxLat - minLat) * 0.25);
+      minLon -= padLonF; maxLon += padLonF;
+      minLat -= padLatF; maxLat += padLatF;
+    }
+  }
   if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
   var escala = Math.min(w / (maxLon - minLon), (h - 64) / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
@@ -13909,6 +13963,15 @@ function bloqueGeorreferenciacion() {
     var selMun = $('#anim-casos-municipio');
     if (selMun) selMun.onchange = function () {
       animCasos.municipio = selMun.value; animCasos.indice = null;
+      if (animCasos.timer) {
+        clearInterval(animCasos.timer); animCasos.timer = null;
+        var bp = $('#anim-casos-play');
+        if (bp) bp.textContent = '▶ Reproducir aparición de casos';
+      }
+      
+      filtroGeorref.escala = null; filtroGeorref.cx = null;
+      filtroGeorref.cy = null;
+      dibujarMapaGeorref();
     };
     var selPer = $('#anim-casos-periodo');
     if (selPer) selPer.onchange = function () {
