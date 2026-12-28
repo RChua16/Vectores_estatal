@@ -10478,18 +10478,21 @@ function controlesCapasZoom(clave, f) {
     '<span class="t-detalle">Pellizca o arrastra el mapa para ' +
     'acercar y moverte.</span>';
 }
-function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs) {
+function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, tenue) {
   if (!window.TV_GEOMETRIA_SECCIONES) return 0;
   var secciones = C.decodificarGeometriaSecciones(
     window.TV_GEOMETRIA_SECCIONES);
   var dibujadas = 0;
-  ctx.strokeStyle = 'rgba(21,101,192,0.75)'; ctx.lineWidth = 1.1;
+  ctx.strokeStyle = tenue ? 'rgba(21,101,192,0.38)'
+    : 'rgba(21,101,192,0.75)';
+  ctx.lineWidth = tenue ? 0.7 : 1.1;
   secciones.forEach(function (sec) {
     if (jurs && sec.jur && jurs.indexOf(sec.jur) < 0) return;
     var ex = X(sec.centro[0]), ey = Y(sec.centro[1]);
     if (ex < -400 || ex > w + 400 || ey < -400 || ey > h + 400) return;
     trazarManzana(ctx, X, Y, sec);
-    ctx.fillStyle = 'rgba(21,101,192,0.05)'; ctx.fill();
+    ctx.fillStyle = tenue ? 'rgba(21,101,192,0.03)'
+      : 'rgba(21,101,192,0.05)'; ctx.fill();
     ctx.stroke();
     dibujadas++;
     if (escala > 2500 && ex > 0 && ex < w && ey > 0 && ey < h) {
@@ -13432,10 +13435,127 @@ function puntosGeorref() {
 }
 
 function claveMunicipio(m) {
-  return C.norm(m || '')
+  var k = C.norm(m || '')
     .replace(/\s+(NVO LEON|NUEVO LEON|NL)$/, '')
     .replace(/^(GRAL\.?|GENERAL)\s+/, 'GRAL ')
+    .replace(/^DOCTOR\s+/, 'DR ')
+    .replace(/^DR\.?\s+/, 'DR ')
+    .replace(/TREVIDO/g, 'TREVINO')
     .replace(/\s+/g, ' ').trim();
+  
+  var inv = k.match(/^(.+) (LOS|LAS)$/);
+  if (inv) k = inv[2] + ' ' + inv[1];
+  if (k === 'ZARAGOZA') k = 'GRAL ZARAGOZA';
+  return k;
+}
+
+function nombreMunicipio(m) {
+  if (!m) return '';
+  var acentos = { JUAREZ: 'Juárez', GARCIA: 'García',
+    PESQUERIA: 'Pesquería', ANAHUAC: 'Anáhuac', PARAS: 'Parás',
+    MARIN: 'Marín', TREVINO: 'Treviño', CIENEGA: 'Ciénega',
+    NICOLAS: 'Nicolás', JIMENEZ: 'Jiménez', LEON: 'León' };
+  return claveMunicipio(m).split(' ').map(function (pal, i) {
+    if (pal === 'GRAL') return 'Gral.';
+    if (pal === 'DR') return 'Dr.';
+    if (acentos[pal]) return acentos[pal];
+    if (i > 0 && /^(DE|DEL|LOS|LAS|LA|EL)$/.test(pal))
+      return pal.toLowerCase();
+    return pal.charAt(0) + pal.slice(1).toLowerCase();
+  }).join(' ');
+}
+
+function lineasTituloCasos(texto, ancho, medir) {
+  for (var tam = 20; tam >= 13; tam--)
+    if (medir(texto, tam) <= ancho) return { lineas: [texto], tam: tam };
+  var partes = texto.split(' · ');
+  var mejor = null;
+  for (var i = 1; i < partes.length; i++) {
+    var a = partes.slice(0, i).join(' · '),
+      b = partes.slice(i).join(' · ');
+    var m = Math.max(medir(a, 16), medir(b, 16));
+    if (!mejor || m < mejor.m) mejor = { lineas: [a, b], m: m };
+  }
+  if (!mejor) return { lineas: [texto], tam: 13 };
+  var t2 = 16;
+  while (t2 > 12 && mejor.m * t2 / 16 > ancho) t2--;
+  return { lineas: mejor.lineas, tam: t2 };
+}
+
+function esquinaLeyendaCasos(puntosXY, w, h, arriba, leyW, leyH) {
+  var esquinas = [[10, arriba + 10], [w - leyW - 10, arriba + 10],
+    [10, h - leyH - 10], [w - leyW - 10, h - leyH - 10]];
+  var mejor = esquinas[2], menor = Infinity;
+  esquinas.forEach(function (e) {
+    var n = 0;
+    (puntosXY || []).forEach(function (pt) {
+      if (pt[0] >= e[0] && pt[0] <= e[0] + leyW &&
+          pt[1] >= e[1] && pt[1] <= e[1] + leyH) n++;
+    });
+    if (n < menor) { menor = n; mejor = e; }
+  });
+  return { x: mejor[0], y: mejor[1], tapados: menor };
+}
+function dibujarLeyendaCasos(ctx, w, h, arriba, puntosXY, lineas) {
+  var leyW = Math.min(252, w - 20), leyH = 34 + lineas.length * 16 + 34;
+  var pos = esquinaLeyendaCasos(puntosXY, w, h, arriba, leyW, leyH);
+  ctx.fillStyle = 'rgba(255,255,255,0.90)';
+  ctx.fillRect(pos.x, pos.y, leyW, leyH);
+  ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 1.1;
+  ctx.strokeRect(pos.x, pos.y, leyW, leyH);
+  ctx.fillStyle = '#17323a'; ctx.textAlign = 'left';
+  lineas.forEach(function (ln, i) {
+    ctx.font = (i === 0 ? 'bold 13px' : '12px') +
+      ' Inter, system-ui, sans-serif';
+    ctx.fillText(ln, pos.x + 9, pos.y + 18 + i * 16);
+  });
+  var baseY = pos.y + 26 + lineas.length * 16;
+  [['#b71c1c', 'Grave'], ['#ef6c00', 'Con alarma'],
+   ['#f9a825', 'No grave'], ['#78909c', 'Otros']].forEach(function (op, i) {
+    var lx = pos.x + 9 + (i % 2) * 118,
+      ly = baseY + Math.floor(i / 2) * 17;
+    ctx.beginPath(); ctx.arc(lx + 5, ly - 4, 5, 0, 7);
+    ctx.fillStyle = op[0]; ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#17323a';
+    ctx.font = '12px Inter, system-ui, sans-serif';
+    ctx.fillText(op[1], lx + 15, ly);
+  });
+  return pos;
+}
+
+function dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
+    conSectores, conManzanas) {
+  ctx.fillStyle = '#e3ece5'; ctx.fillRect(0, 0, w, h);
+  var coloresJur = ['#8ec9e8', '#9ccc9c', '#e8d98a', '#f2b98a',
+    '#e8a2c0', '#b8a8e0', '#8ac9c0', '#f2cf8a'];
+  var claveSel = animCasos.municipio
+    ? claveMunicipio(animCasos.municipio) : '';
+  var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
+  POLIGONOS.forEach(function (pp) {
+    var activa = !jurs || jurs.indexOf(pp.j) >= 0;
+    var sel = claveSel && (claveMunicipio(pp.n) === claveSel ||
+      claveMunicipio(pp.n).indexOf(claveSel + ' ') === 0);
+    ctx.beginPath();
+    pp.r.forEach(function (ring) {
+      for (var i = 0; i < ring.length; i += paso) {
+        var pt = ring[i];
+        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
+        else ctx.lineTo(X(pt[0]), Y(pt[1]));
+      }
+      ctx.closePath();
+    });
+    ctx.fillStyle = sel ? '#eec27a'
+      : activa ? coloresJur[(pp.j - 1) % 8] : '#c3ced4';
+    ctx.globalAlpha = sel ? 0.95 : activa ? 0.55 : 0.6;
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = sel ? '#8d6e00' : '#5f7a86';
+    ctx.lineWidth = sel ? 1.6 : 0.7; ctx.stroke();
+  });
+  if (conSectores)
+    dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, true);
+  if (conManzanas)
+    dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
 }
 function poligonosDeMunicipio(m) {
   var clave = claveMunicipio(m);
@@ -13556,30 +13676,8 @@ function dibujarMapaGeorref() {
   canvas._proj = { escala: escala, cx: cx, cy: cy, w: w, h: h };
   enlazarZoomMapa(canvas, filtroGeorref, dibujarMapaGeorref);
   if (filtroGeorref.capaBase) dibujarTilesBase(ctx, X, Y, escala, w, h);
-  var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
-    '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
-  var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
-  POLIGONOS.forEach(function (pp) {
-    var activa = !jurs || jurs.indexOf(pp.j) >= 0;
-    ctx.beginPath();
-    pp.r.forEach(function (ring) {
-      for (var i = 0; i < ring.length; i += paso) {
-        var pt = ring[i];
-        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
-        else ctx.lineTo(X(pt[0]), Y(pt[1]));
-      }
-      ctx.closePath();
-    });
-    ctx.fillStyle = activa ? coloresJur[(pp.j - 1) % 8] : '#e0e0e0';
-    ctx.globalAlpha = filtroGeorref.capaBase ? (activa ? 0.18 : 0.1)
-      : (activa ? 0.5 : 0.3);
-    ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.6; ctx.stroke();
-  });
-  if (filtroGeorref.capaSectores)
-    dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs);
-  if (filtroGeorref.capaManzanas)
-    dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
+  dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
+    filtroGeorref.capaSectores, filtroGeorref.capaManzanas);
   var coloresDiag = { grave: '#b71c1c', alarma: '#ef6c00',
     'no grave': '#f9a825', otros: '#78909c' };
   puntos.forEach(function (pt) {
@@ -13596,31 +13694,16 @@ function dibujarMapaGeorref() {
     ctx.textAlign = 'left';
   }
   
-  var leyW = Math.min(270, w - 24), leyH = 92;
-  var leyX = 12, leyY = h - leyH - 12;
-  ctx.fillStyle = 'rgba(255,255,255,0.93)';
-  ctx.fillRect(leyX, leyY, leyW, leyH);
-  ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 1.2;
-  ctx.strokeRect(leyX, leyY, leyW, leyH);
-  ctx.fillStyle = '#17323a'; ctx.textAlign = 'left';
-  ctx.font = 'bold 13px Inter, system-ui, sans-serif';
-  ctx.fillText(animCasos.municipio || 'Todos los municipios',
-    leyX + 10, leyY + 20);
-  ctx.font = '12px Inter, system-ui, sans-serif';
-  ctx.fillText(fmt(puntos.length) + ' casos con coordenadas',
-    leyX + 10, leyY + 38);
-  [['#b71c1c', 'Grave'], ['#ef6c00', 'Con alarma'],
-   ['#f9a825', 'No grave'], ['#78909c', 'Otros']].forEach(function (op, i) {
-    var lx = leyX + 10 + (i % 2) * 125, ly = leyY + 58 + Math.floor(i / 2) * 18;
-    ctx.beginPath(); ctx.arc(lx + 5, ly - 4, 5, 0, 7);
-    ctx.fillStyle = op[0]; ctx.fill();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = '#17323a'; ctx.fillText(op[1], lx + 15, ly);
-  });
+  dibujarLeyendaCasos(ctx, w, h, 0,
+    puntos.map(function (pt) { return [X(pt.lon), Y(pt.lat)]; }),
+    [animCasos.municipio ? nombreMunicipio(animCasos.municipio)
+       : 'Todos los municipios',
+     fmt(puntos.length) + ' casos con coordenadas']);
   var info = $('#mapa-georref-info');
   if (info) info.textContent = fmt(puntos.length) +
     ' casos con coordenadas en el mapa' +
-    (animCasos.municipio ? ' · municipio: ' + animCasos.municipio : '') +
+    (animCasos.municipio ? ' · municipio: ' +
+      nombreMunicipio(animCasos.municipio) : '') +
     (filtroGeorref.diag ? ' · diagnóstico: ' + filtroGeorref.diag : '') +
     (filtroGeorref.semana ? ' · semana ' + filtroGeorref.semana : '') +
     '. Rojo grave, naranja alarma, amarillo no grave.';
@@ -13633,9 +13716,12 @@ function municipiosAnimCasos() {
   var vistos = {}, lista = [];
   puntosGeorref().forEach(function (pt) {
     var m = (pt.municipio || '').trim();
-    if (m && !vistos[C.norm(m)]) { vistos[C.norm(m)] = true; lista.push(m); }
+    if (m && !vistos[claveMunicipio(m)]) {
+      vistos[claveMunicipio(m)] = true;
+      lista.push(nombreMunicipio(m));
+    }
   });
-  return lista.sort(function (a, b) { return a.localeCompare(b); });
+  return lista.sort(function (a, b) { return a.localeCompare(b, 'es'); });
 }
 function marcosCasos() {
   var puntos = puntosGeorref().filter(function (pt) {
@@ -13679,9 +13765,16 @@ function marcosCasos() {
 }
 function dibujarFrameCasos(ctx, w, h, marcos, indice) {
   var jurs = jursActivas();
-  ctx.fillStyle = '#eef3f1'; ctx.fillRect(0, 0, w, h);
-  var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
   
+  var titulo = 'Casos probables' +
+    (animCasos.municipio ? ' · ' + nombreMunicipio(animCasos.municipio)
+      : '') + ' · ' + marcos[indice].etiqueta;
+  var tit = lineasTituloCasos(titulo, w - 28, function (txt, tam) {
+    ctx.font = 'bold ' + tam + 'px Inter, system-ui, sans-serif';
+    return ctx.measureText(txt).width;
+  });
+  var headerH = tit.lineas.length > 1 ? 78 : 52;
+  var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
   var poligonosFrame = animCasos.municipio
     ? poligonosDeMunicipio(animCasos.municipio)
     : POLIGONOS.filter(function (pp) {
@@ -13706,34 +13799,23 @@ function dibujarFrameCasos(ctx, w, h, marcos, indice) {
     }
   }
   if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
-  var escala = Math.min(w / (maxLon - minLon), (h - 64) / (maxLat - minLat)) * 0.96;
+  var escala = Math.min(w / (maxLon - minLon),
+    (h - headerH) / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
   function X(lon) { return w / 2 + (lon - cx) * escala; }
-  function Y(lat) { return 64 + (h - 64) / 2 - (lat - cy) * escala; }
-  var coloresJur = ['#b3e5fc', '#c8e6c9', '#fff9c4', '#ffe0b2',
-    '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
-  POLIGONOS.forEach(function (pp) {
-    var activa = !jurs || jurs.indexOf(pp.j) >= 0;
-    ctx.beginPath();
-    pp.r.forEach(function (ring) {
-      ring.forEach(function (pt, i) {
-        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
-        else ctx.lineTo(X(pt[0]), Y(pt[1]));
-      });
-      ctx.closePath();
-    });
-    ctx.fillStyle = activa ? coloresJur[(pp.j - 1) % 8] : '#e0e0e0';
-    ctx.globalAlpha = activa ? 0.55 : 0.3; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.7; ctx.stroke();
-  });
+  function Y(lat) {
+    return headerH + (h - headerH) / 2 - (lat - cy) * escala; }
+  
+  dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy, true, true);
   var coloresDiag = { grave: '#b71c1c', alarma: '#ef6c00',
     'no grave': '#f9a825', otros: '#78909c' };
-  var acumulado = 0;
+  var acumulado = 0, puntosXY = [];
   marcos.forEach(function (marco, i) {
     if (i > indice) return;
     acumulado += marco.puntos.length;
     var esActual = i === indice;
     marco.puntos.forEach(function (pt) {
+      puntosXY.push([X(pt.lon), Y(pt.lat)]);
       ctx.beginPath();
       ctx.arc(X(pt.lon), Y(pt.lat), esActual ? 5 : 3, 0, 7);
       ctx.fillStyle = coloresDiag[pt.diag] || '#78909c';
@@ -13742,36 +13824,19 @@ function dibujarFrameCasos(ctx, w, h, marcos, indice) {
       if (esActual) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke(); }
     });
   });
-  
-  ctx.fillStyle = '#00696e'; ctx.fillRect(0, 0, w, 56);
+  ctx.fillStyle = '#00696e'; ctx.fillRect(0, 0, w, headerH);
   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
-  ctx.font = 'bold 20px Inter, system-ui, sans-serif';
-  ctx.fillText('Casos probables' +
-    (animCasos.municipio ? ' · ' + animCasos.municipio : '') +
-    ' · ' + marcos[indice].etiqueta, 14, 36);
-  var leyenda = [
-    marcos[indice].etiqueta,
-    fmt(acumulado) + ' casos acumulados · +' +
-      fmt(marcos[indice].puntos.length) + ' en el periodo'];
-  var leyAncho = 300, leyAlto = 118, leyX = 12, leyY = h - leyAlto - 12;
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillRect(leyX, leyY, leyAncho, leyAlto);
-  ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 1.2;
-  ctx.strokeRect(leyX, leyY, leyAncho, leyAlto);
-  ctx.fillStyle = '#17323a'; ctx.font = 'bold 15px Inter, system-ui, sans-serif';
-  ctx.fillText('Leyenda', leyX + 12, leyY + 22);
-  ctx.font = '14px Inter, system-ui, sans-serif';
-  ctx.fillText(leyenda[0], leyX + 12, leyY + 43);
-  ctx.fillText(leyenda[1], leyX + 12, leyY + 63);
-  [['#b71c1c', 'Grave'], ['#ef6c00', 'Con alarma'],
-   ['#f9a825', 'No grave'], ['#78909c', 'Otros']].forEach(function (op, i) {
-    var lx = leyX + 12 + (i % 2) * 140, ly = leyY + 82 + Math.floor(i / 2) * 20;
-    ctx.beginPath(); ctx.arc(lx + 6, ly - 4, 6, 0, 7);
-    ctx.fillStyle = op[0]; ctx.fill();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = '#17323a';
-    ctx.fillText(op[1], lx + 18, ly);
+  ctx.font = 'bold ' + tit.tam + 'px Inter, system-ui, sans-serif';
+  tit.lineas.forEach(function (ln, i) {
+    ctx.fillText(ln, 14, tit.lineas.length > 1
+      ? 30 + i * (tit.tam + 6) : headerH / 2 + tit.tam / 3);
   });
+  
+  dibujarLeyendaCasos(ctx, w, h, headerH, puntosXY, [
+    (animCasos.municipio ? nombreMunicipio(animCasos.municipio)
+       : 'Todos los municipios') + ' · ' + marcos[indice].etiqueta,
+    fmt(acumulado) + ' acumulados · +' +
+      fmt(marcos[indice].puntos.length) + ' en el periodo']);
 }
 function reproducirAnimCasos() {
   var marcos = marcosCasos();
@@ -13823,7 +13888,7 @@ function descargarAnimCasosGIF() {
   var gif = C.codificarGIF(frames, w, h);
   var nombre = 'casos-probables-' + animCasos.periodo +
     (animCasos.municipio
-      ? '-' + C.norm(animCasos.municipio).toLowerCase()
+      ? '-' + C.norm(nombreMunicipio(animCasos.municipio)).toLowerCase()
           .replace(/[^a-z0-9]+/g, '-') : '') + '.gif';
   if (window.TableroNative && window.TableroNative.guardarArchivo) {
     var bin = '';
@@ -13851,7 +13916,7 @@ function descargarKMLGeorref() {
         descripcion: 'Jurisdicción ' + pt.jur + ' · ' + pt.diag +
           (pt.sem != null ? ' · semana ' + pt.sem : '') +
           (pt.colonia ? ' · ' + pt.colonia : '') +
-          (pt.municipio ? ' · ' + pt.municipio : '') };
+          (pt.municipio ? ' · ' + nombreMunicipio(pt.municipio) : '') };
     }) }], 'Vectores Estatal · casos georreferenciados ' +
     C.fechaHoyLocal());
   var nombre = 'vectores-casos-georreferenciados-' +
