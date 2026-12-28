@@ -10314,7 +10314,58 @@ function registroCuenta() {
     aprobadoPor: '', motivo: '', actualizado: '', puedeAprobar: false, error: '' };
   return estado.ajustes.registro;
 }
-function registroAprobado() { return registroCuenta().estado === 'aprobado'; }
+
+function correoCuentaRegistro() {
+  return String((cuentaGoogle().correo || registroCuenta().correo || ''))
+    .trim().toLowerCase();
+}
+function esCuentaAprobadora() {
+  return correoCuentaRegistro() === 's6.drive.aedes@gmail.com';
+}
+function hayDatosGuardados() {
+  return Object.keys(estado.datos || {}).some(function (t) {
+    var d = estado.datos[t] || {};
+    return Object.keys(d.anios || {}).length > 0 || (d.lotes || []).length > 0;
+  }) || (estado.existencias || []).length > 0;
+}
+function recuperarAccesoExistente() {
+  var r = registroCuenta(), a = estado.ajustes;
+  var correo = correoCuentaRegistro();
+  if (correo && !r.correo) r.correo = correo;
+  if (esCuentaAprobadora()) {
+    var cambioAprobador = r.estado !== 'aprobado' || !r.puedeAprobar;
+    r.estado = 'aprobado';
+    r.rolAprobado = (r.rolAprobado === 'jefe' || r.rolAprobado === 'supervisor')
+      ? r.rolAprobado : 'supervisor';
+    r.rolSolicitado = r.rolAprobado;
+    r.aprobadoPor = 's6.drive.aedes@gmail.com';
+    r.puedeAprobar = true; r.error = ''; r.motivo = '';
+    if (!r.jurs || !r.jurs.length) r.jurs = (a.jurs || []).slice();
+    a.rol = r.rolAprobado; a.configurado = true; a.bienvenidaVista = true;
+    return cambioAprobador;
+  }
+  if (r.estado === 'aprobado' || r.estado === 'rechazado') return false;
+  var evidenciaFuerte = hayDatosGuardados() || !!a.carpetaDrive ||
+    !!a.carpetaSinave || !!a.driveUltimaSync;
+  var evidenciaPrevia = evidenciaFuerte || !!a.configurado ||
+    !!a.bienvenidaVista || !!String(a.nombreSupervisor || '').trim();
+  
+  if (!(r.estado === 'pendiente' ? evidenciaFuerte : evidenciaPrevia))
+    return false;
+  r.estado = 'aprobado';
+  r.rolAprobado = ROLES_CUENTA.some(function (x) { return x[0] === a.rol; })
+    ? a.rol : (r.rolSolicitado || 'supervisor');
+  r.aprobadoPor = r.aprobadoPor || 'acceso anterior al registro';
+  r.puedeAprobar = false; r.error = ''; r.motivo = '';
+  if (!r.jurs || !r.jurs.length) r.jurs = (a.jurs || []).slice();
+  if (!r.nombre) r.nombre = a.nombreSupervisor || '';
+  a.configurado = true; a.bienvenidaVista = true;
+  return true;
+}
+function registroAprobado() {
+  recuperarAccesoExistente();
+  return registroCuenta().estado === 'aprobado';
+}
 function rolCuenta() {
   var r = registroCuenta();
   var rol = registroAprobado() ? r.rolAprobado : r.rolSolicitado;
@@ -10347,7 +10398,7 @@ var _solicitudesRegistro = [];
 
 var CORREO_APROBADOR_REGISTRO = 's6.drive.aedes@gmail.com';
 function esAprobadorRegistro(correo) {
-  return String(correo || cuentaGoogle().correo || '').trim().toLowerCase() === CORREO_APROBADOR_REGISTRO;
+  return String(correo || correoCuentaRegistro() || '').trim().toLowerCase() === CORREO_APROBADOR_REGISTRO;
 }
 function correoRegistro() {
   return (cuentaGoogle().correo || registroCuenta().correo || '').trim().toLowerCase();
@@ -10378,6 +10429,7 @@ function aplicarDecisionRegistro(solicitud, decision) {
       estado.ajustes.configurado = true;
     }
   } else if (r.estado !== 'aprobado') r.estado = 'pendiente';
+  recuperarAccesoExistente();
   return true;
 }
 function leerJsonDriveApi(id) {
@@ -10415,8 +10467,9 @@ function subirJsonRegistro(nombre, objeto) {
     });
 }
 function sincronizarRegistro() {
+  recuperarAccesoExistente();
   var carpeta = idCarpetaRegistro();
-  if (!carpeta) return Promise.resolve(false);
+  if (!carpeta) return guardarAjustes().then(function () { return false; });
   var leerLista;
   if (tokenDriveOAuthVigente()) {
     leerLista = listarCarpetaDriveApi(carpeta).then(function (archivos) {
@@ -10431,7 +10484,7 @@ function sincronizarRegistro() {
           .then(function (r) { try { return JSON.parse(r.body); } catch (e) { return null; } });
       }));
     });
-  } else return Promise.resolve(false);
+  } else return guardarAjustes().then(function () { return false; });
   return leerLista.then(function (objetos) {
     var solicitudes = {}, decisiones = {};
     (objetos || []).filter(Boolean).forEach(function (o) {
@@ -10442,9 +10495,28 @@ function sincronizarRegistro() {
       return { solicitud: solicitudes[correo], decision: decisiones[correo] || null }; });
     var correo = correoRegistro();
     if (correo && solicitudes[correo]) aplicarDecisionRegistro(solicitudes[correo], decisiones[correo]);
+    recuperarAccesoExistente();
     var r = registroCuenta();
     r.puedeAprobar = esAprobadorRegistro();
-    r.error = ''; return guardarAjustes().then(function () { return true; });
+    r.error = '';
+    
+    var solAprobador = solicitudes[CORREO_APROBADOR_REGISTRO];
+    var decAprobador = decisiones[CORREO_APROBADOR_REGISTRO];
+    if (esAprobadorRegistro() && tokenDriveOAuthVigente() && solAprobador &&
+        (!decAprobador || decAprobador.estado !== 'aprobado' ||
+         decAprobador.solicitudActualizada !== solAprobador.actualizado)) {
+      var decisionPropia = { tipo: 'decision', correo: CORREO_APROBADOR_REGISTRO,
+        estado: 'aprobado', rolAprobado: 'supervisor', jurs: solAprobador.jurs || r.jurs,
+        solicitudActualizada: solAprobador.actualizado,
+        aprobadoPor: CORREO_APROBADOR_REGISTRO,
+        actualizado: new Date().toISOString(), motivo: '' };
+      return subirJsonRegistro(
+        nombreArchivoRegistro('decision', CORREO_APROBADOR_REGISTRO), decisionPropia)
+        .then(function () { return guardarAjustes(); })
+        .then(function () { return true; })
+        .catch(function () { return guardarAjustes().then(function () { return true; }); });
+    }
+    return guardarAjustes().then(function () { return true; });
   }).catch(function (e) {
     registroCuenta().error = e.message || 'No se pudo revisar el registro.';
     return guardarAjustes().then(function () { return false; });
@@ -10461,7 +10533,10 @@ function enviarSolicitudRegistro(nombre, rol, jurs) {
       var r = registroCuenta();
       r.correo = correo; r.nombre = solicitud.nombre; r.jurs = jurs;
       r.rolSolicitado = rol; r.actualizado = solicitud.actualizado;
-      if (!registroAprobado()) r.estado = 'pendiente';
+      if (esAprobadorRegistro()) {
+        r.estado = 'aprobado'; r.rolAprobado = 'supervisor';
+        r.aprobadoPor = CORREO_APROBADOR_REGISTRO; r.puedeAprobar = true;
+      } else if (!registroAprobado()) r.estado = 'pendiente';
       estado.ajustes.nombreSupervisor = solicitud.nombre;
       estado.ajustes.bienvenidaVista = true; estado.ajustes.configurado = true;
       return guardarAjustes();
@@ -15973,7 +16048,12 @@ function enlazar() {
     estado.ajustes.nombreSupervisor = $('#nombre-supervisor').value.trim();
     if ($('#rol-cuenta')) registroCuenta().rolSolicitado = $('#rol-cuenta').value;
     cuentaGoogle().nombre = estado.ajustes.nombreSupervisor;
-    guardarAjustes().then(render);
+    if ($('#correo-cuenta')) {
+      cuentaGoogle().correo = $('#correo-cuenta').value.trim().toLowerCase();
+      registroCuenta().correo = cuentaGoogle().correo;
+    }
+    recuperarAccesoExistente();
+    guardarAjustes().then(function () { return sincronizarRegistro(); }).then(render);
   };
   var btnRegistro = $('#enviar-registro');
   if (btnRegistro) btnRegistro.onclick = function () {
@@ -16482,11 +16562,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.41';
+var VERSION_APP = '3.42';
 var NOVEDADES_APP = [
-  'Corrección urgente: la navegación inferior ya no tapa la pantalla ni deja la app en blanco.',
-  'Barra inferior fija y sin duplicados: Inicio, SINAVE, Secciones, Consulta y Ajustes.',
-  'Encabezado completo y contenido visible en claro y oscuro, conservando datos y funciones.'];
+  'Corrección urgente de acceso: quien ya usaba Vectores Estatal recupera todas sus secciones sin quedar pendiente.',
+  'La cuenta de trabajo de Ruben tiene acceso completo y es la única que aprueba registros.',
+  'Si un registro quedó pendiente por error, la app lo recupera localmente y lo sincroniza.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
@@ -16578,6 +16658,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   guardarDatos().catch(function () {  });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
   procesarRetornoOAuth();
+  if (recuperarAccesoExistente()) guardarAjustes();
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
   if (vals[4]) estado.catalogoAprendido = vals[4];
