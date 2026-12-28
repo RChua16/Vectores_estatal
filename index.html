@@ -6962,7 +6962,8 @@ var estado = {
   ajustes: { jurs: [4, 7], verTodo: false, cortes: { amarillo: 25, naranja: 50, rojo: 100 },
     carpetaDrive: '', carpetaSinave: '', notificaciones: true, configurado: false, equivalencias: {},
     anio: null, anioComparar: null, nombreSupervisor: '', bienvenidaVista: false,
-    driveArchivos: {}, driveUltimaSync: null, driveUltimoError: '', rendimientos: null,
+    driveArchivos: {}, driveUltimaSync: null, driveUltimaSyncComponentes: null,
+    driveUltimoError: '', rendimientos: null,
     esquemaImportacion: 1, llaveIA: '', modeloIA: 'gemini-3.5-flash-lite',
     equiposFuncionalesPct: null, syncManana: true, modoCampo: false,
     planearRuta: false,
@@ -8016,6 +8017,9 @@ function importarItems(items, salida, opciones) {
             { nombre: file.name, hash: paquete.hash, esquema: 12,
               md5: metaImp.md5 || null,
               modifiedTime: metaImp.modifiedTime || null,
+              etag: metaImp.etag || null,
+              lastModified: metaImp.lastModified || null,
+              hashDrive: metaImp.hash || null,
               size: metaImp.size || null,
               sync: new Date().toISOString() };
         }
@@ -8561,6 +8565,119 @@ function fechaArchivoSinave(nombre) {
   m = String(nombre || '').match(/(20\d{2})-(\d{2})-(\d{2})/);
   return m ? m[0] : null;
 }
+
+
+var _syncComponentes = { activa: false, hechos: 0, total: 0,
+  actual: '', mensaje: '', pausada: '' };
+function cederUI() {
+  return new Promise(function (res) {
+    if (window.requestIdleCallback)
+      requestIdleCallback(function () { res(); }, { timeout: 800 });
+    else setTimeout(res, 30);
+  });
+}
+function motivoPausaSyncAutomatica() {
+  if (navigator.onLine === false) return Promise.resolve('sin internet');
+  var conn = navigator.connection;
+  if (conn && conn.saveData) return Promise.resolve('ahorro de datos activo');
+  if (!navigator.getBattery) return Promise.resolve('');
+  return navigator.getBattery().then(function (b) {
+    return (!b.charging && b.level <= 0.2)
+      ? 'batería baja (' + Math.round(b.level * 100) + ' %)' : '';
+  }).catch(function () { return ''; });
+}
+function actualizarIndicadorSyncComponentes() {
+  var el = document.getElementById('indicador-sync');
+  if (el && estado.seccion === 'inicio') el.outerHTML = bloqueIndicadorSync();
+}
+function archivoSinCambiosMeta(a, previo) {
+  if (!previo || (previo.esquema || 1) < 12) return false;
+  if (a.md5 && previo.md5) return a.md5 === previo.md5;
+  return !!(a.modifiedTime && previo.modifiedTime &&
+    a.modifiedTime === previo.modifiedTime && a.size && previo.size &&
+    Number(a.size) === Number(previo.size));
+}
+function descargarNativoIncremental(a, previo) {
+  return driveNativoArgs('driveFetchFileToCache',
+    [C.urlDescargaDrive(a.id), previo.etag || '',
+     previo.lastModified || '', String(previo.size || 0)], 300000)
+  .then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + (r.status || '?') +
+      (r.status === 403 || r.status === 404
+        ? ' (sin acceso con enlace o archivo no disponible)' : ''));
+    var meta = { etag: r.etag || previo.etag || null,
+      lastModified: r.lastModified || previo.lastModified || null,
+      size: r.size || previo.size || null, hash: r.hash || null };
+    if (r.sinCambios || (previo.hashDrive && r.hash &&
+        r.hash === previo.hashDrive)) {
+      if (r.archivo && window.TableroNative.driveDeleteCache)
+        window.TableroNative.driveDeleteCache(r.archivo);
+      return { sinCambios: true, meta: meta };
+    }
+    var total = r.size || 0, partes = [], offset = 0;
+    function paso() {
+      if (offset >= total) {
+        var buf = new Uint8Array(total), pos = 0;
+        partes.forEach(function (p) { buf.set(p, pos); pos += p.length; });
+        if (window.TableroNative.driveDeleteCache)
+          window.TableroNative.driveDeleteCache(r.archivo);
+        return { ab: buf.buffer, meta: meta };
+      }
+      return driveNativoArgs('driveReadChunk',
+        [r.archivo, offset, 1048576], 60000).then(function (c) {
+        if (!c.ok || !c.leidos) throw new Error('no pude leer la descarga');
+        partes.push(new Uint8Array(base64ABuffer(c.base64)));
+        offset += c.leidos;
+        return cederUI().then(paso);
+      });
+    }
+    return paso();
+  });
+}
+function programarSyncComponentes() {
+  if (MODO_SYNC_FONDO || _syncComponentes.activa) return;
+  if (!(estado.ajustes.carpetaDrive || '').trim()) return;
+  if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) return;
+  var arrancar = function () {
+    motivoPausaSyncAutomatica().then(function (motivo) {
+      if (motivo) {
+        _syncComponentes.pausada = motivo;
+        _syncComponentes.mensaje = 'Componentes en pausa: ' + motivo;
+        actualizarIndicadorSyncComponentes();
+        return;
+      }
+      _syncComponentes = { activa: true, hechos: 0, total: 0,
+        actual: '', mensaje: 'Revisando bases de componentes…',
+        pausada: '' };
+      actualizarIndicadorSyncComponentes();
+      sincronizarDrive(null, true,
+        { soloComponentes: true, incremental: true,
+          onProgreso: function (hechos, total, nombre) {
+            _syncComponentes.hechos = hechos;
+            _syncComponentes.total = total;
+            _syncComponentes.actual = nombre || '';
+            _syncComponentes.mensaje = 'Actualizando componentes ' +
+              hechos + '/' + total + (nombre ? ' · ' + nombre : '');
+            actualizarIndicadorSyncComponentes();
+          } }).then(function (cambios) {
+        _syncComponentes.activa = false;
+        _syncComponentes.mensaje = cambios
+          ? 'Componentes actualizados: ' + cambios + ' base(s) cambiaron'
+          : 'Componentes al día: sin archivos cambiados';
+        actualizarIndicadorSyncComponentes();
+        if (cambios && estado.seccion !== 'sinave') render();
+      }).catch(function () {
+        _syncComponentes.activa = false;
+        _syncComponentes.mensaje =
+          'Componentes: no se pudo revisar; se reintenta al abrir';
+        actualizarIndicadorSyncComponentes();
+      });
+    });
+  };
+  if (window.requestIdleCallback)
+    requestIdleCallback(arrancar, { timeout: 5000 });
+  else setTimeout(arrancar, 1200);
+}
 function sincronizarDrive(salida, automatica, opciones) {
   opciones = opciones || {};
   
@@ -8714,9 +8831,11 @@ function datasetsConsulta() {
   var totalCambios = 0;
   return (opciones.soloSinave
     ? Promise.resolve(0)
-    : sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida, automatica, false))
+    : sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida,
+        automatica, false, opciones))
     .then(function (c) {
       totalCambios += c || 0;
+      if (opciones.soloComponentes) return 0;
       if ((estado.ajustes.carpetaSinave || '').trim())
         return sincronizarUnaCarpeta(estado.ajustes.carpetaSinave, salida,
           automatica, true, opciones);
@@ -8735,7 +8854,8 @@ function datasetsConsulta() {
           estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal());
         sincronizandoDrive = false;
         if (!automatica) ocultarCargando();
-        else if (totalCambios && !MODO_SYNC_FONDO) render();
+        else if (totalCambios && !MODO_SYNC_FONDO &&
+            !opciones.soloComponentes) render();
         return totalCambios;
       });
     }, function (e) {
@@ -8760,7 +8880,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   function linea(html) { log.innerHTML += html; }
   linea('<p>Revisando ' + (soloSinave
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
-  var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0 };
+  var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0, total: 0 };
   var tiposSinaveSync = {}, tiposSinaveHoy = {}, tiposSinaveLote = {};
   return (hayPuenteDrive() ? listarCarpetaDrive(idCarpeta)
     : listarCarpetaDriveApi(idCarpeta)).then(function (archivos) {
@@ -8835,6 +8955,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
              C.clasificarArchivoDrive(b.nombre).prioridad ||
              a.nombre.localeCompare(b.nombre);
     });
+    resumen.total = excels.length;
     _reprocesoCache = null;
     var necesitaReproceso = datosNecesitanReproceso();
     if (necesitaReproceso)
@@ -8852,11 +8973,12 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       var clasif = C.clasificarArchivoDrive(a.nombre);
       var previo = estado.ajustes.driveArchivos[a.id] || {};
       return { clasif: clasif,
-        sinCambios: !hayPuenteDrive() && !clasif.primarioOv &&
+        sinCambios: !clasif.primarioOv &&
           clasif.accion !== 'omitir' &&
           !(soloSinave && opciones.forzarSinave) &&
-          a.md5 && previo.md5 === a.md5 &&
-          (previo.esquema || 1) >= 12 && !necesitaReproceso };
+          !necesitaReproceso &&
+          ((!hayPuenteDrive() || opciones.incremental) &&
+            archivoSinCambiosMeta(a, previo)) };
     });
     var descargas = {};
     var tiposSuciosSync = [];
@@ -8883,6 +9005,19 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     var cadena = Promise.resolve();
     excels.forEach(function (a, idx) {
       cadena = cadena.then(function () {
+        if (opciones.onProgreso)
+          opciones.onProgreso(idx, excels.length, a.nombre);
+        if (opciones.incremental)
+          return cederUI().then(function () {
+            return motivoPausaSyncAutomatica();
+          }).then(function (motivo) {
+            if (motivo) {
+              var e = new Error('pausa-automatica:' + motivo);
+              e.pausaAutomatica = motivo; throw e;
+            }
+          });
+        return null;
+      }).then(function () {
         var clasif = plan[idx].clasif;
         linea('<p class="t-detalle">' + (idx + 1) + '/' + excels.length + ' · ' +
           esc(a.nombre) + '<span id="sync-prog-' + idx + '"></span></p>');
@@ -8907,7 +9042,21 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) + '</p>');
           return null;
         }
-        var bajada = hayPuenteDrive()
+        var bajada = (hayPuenteDrive() && opciones.incremental &&
+            window.TableroNative.driveFetchFileToCache)
+          ? descargarNativoIncremental(a,
+              estado.ajustes.driveArchivos[a.id] || {})
+              .then(function (d) {
+                if (d.sinCambios) {
+                  var prev = estado.ajustes.driveArchivos[a.id] || {};
+                  estado.ajustes.driveArchivos[a.id] =
+                    Object.assign({}, prev, d.meta,
+                      { nombre: a.nombre, sync: new Date().toISOString() });
+                  return { sinCambiosNativo: true };
+                }
+                return d;
+              })
+          : hayPuenteDrive()
           ? driveNativo('driveFetchFile', C.urlDescargaDrive(a.id))
               .then(function (r) {
                 if (!r.ok || !r.base64)
@@ -8924,13 +9073,24 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
                 })
               : descargarDriveApi(a));
         return bajada.then(function (ab) {
+          if (ab && ab.sinCambiosNativo) {
+            resumen.sinCambios++;
+            linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) +
+              ' (no se descargó el archivo).</p>');
+            return null;
+          }
+          var metaDescarga = (ab && ab.meta) ? ab.meta : {};
+          if (ab && ab.ab) ab = ab.ab;
           resumen.bajados++;
           var antes = log.innerHTML.length;
           return importarItems([{ name: a.nombre, idDrive: a.id,
             arrayBuffer: ab,
             metaDrive: { md5: a.md5 || null,
               modifiedTime: a.modifiedTime || null,
-              size: a.size || null } }], log,
+              etag: metaDescarga.etag || null,
+              lastModified: metaDescarga.lastModified || null,
+              hash: metaDescarga.hash || null,
+              size: metaDescarga.size || a.size || null } }], log,
             { forzar: !!(soloSinave && opciones.forzarSinave),
               diferirGuardado: true })
             .then(function (cambios) {
@@ -8944,6 +9104,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
               resumen.sinCambios++;
           });
         }).catch(function (e) {
+          if (e.pausaAutomatica) throw e;
           resumen.fallos++;
           linea('<p class="alerta"><b>No bajó:</b> ' + esc(a.nombre) + ' — ' +
             esc(e.message) + '. Sigo con los demás.</p>');
@@ -8986,6 +9147,11 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           'o al sincronizar de nuevo.</p>');
     }
     estado.ajustes.driveUltimaSync = new Date().toISOString();
+    if (!soloSinave && !res.fallos)
+      estado.ajustes.driveUltimaSyncComponentes =
+        estado.ajustes.driveUltimaSync;
+    if (opciones.onProgreso)
+      opciones.onProgreso(res.total || 0, res.total || 0, '');
     estado.ajustes.driveUltimoError = res.fallos
       ? res.fallos + ' archivo(s) no bajaron en la última sincronización; detalle en Importar.'
       : '';
@@ -9007,6 +9173,12 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       return res.cambios;
     });
   }).catch(function (e) {
+    if (e.pausaAutomatica) {
+      _syncComponentes.pausada = e.pausaAutomatica;
+      _syncComponentes.mensaje = 'Componentes en pausa: ' +
+        e.pausaAutomatica;
+      return guardarAjustes().then(function () { return 0; });
+    }
     if (soloSinave) _syncSinaveOk = false;
     estado.ajustes.driveUltimoError = e.bloqueoDrive
       ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o conecta tu cuenta autorizada en la versión web.'
@@ -11006,7 +11178,8 @@ function reportarErrorUnToque() {
   compartirTextoGenerico(texto);
 }
 function bloqueIndicadorSync() {
-  var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
+  var ultima = estado.ajustes.driveUltimaSyncComponentes ||
+    estado.ajustes.driveUltimaSync || antiguedadDatos();
   var lote = estado.ajustes.sinaveUltimaDescarga || '';
   var edad = null;
   if (ultima) edad = Math.max(0,
@@ -11016,12 +11189,16 @@ function bloqueIndicadorSync() {
     : edad < 1 ? 'hace menos de 1 hora'
     : edad < 48 ? 'hace ' + fmt(edad, 0) + ' h'
     : 'hace ' + fmt(edad / 24, 1) + ' días';
-  return '<div class="indicador-sync ' + clase + '">' +
+  var detalleSync = _syncComponentes.mensaje ||
+    ((navigator.onLine === false ? 'Sin internet ahora · ' : 'Con conexión · ') +
+    (ultima ? 'Componentes: ' + esc(ultima.slice(0, 16).replace('T', ' '))
+      : 'Importa o sincroniza en Importar') +
+    (lote ? ' · Lote SINAVE ' + esc(lote) : ''));
+  return '<div class="indicador-sync ' + clase + '" id="indicador-sync">' +
     '<span class="punto-sync"></span><div><b>Sincronización: ' +
-    esc(textoEdad) + '</b><div class="t-detalle">' +
-    (navigator.onLine === false ? 'Sin internet ahora · ' : 'Con conexión · ') +
-    (ultima ? 'Última: ' + esc(ultima.slice(0, 16).replace('T', ' ')) : 'Importa o sincroniza en Importar') +
-    (lote ? ' · Lote SINAVE ' + esc(lote) : '') + '</div></div></div>';
+    esc(_syncComponentes.activa ? 'actualizando en segundo plano'
+      : textoEdad) + '</b><div class="t-detalle">' +
+    esc(detalleSync) + '</div></div></div>';
 }
 function descargarTextoArchivo(texto, nombre, tipo) {
   if (window.TableroNative && window.TableroNative.guardarArchivo) {
@@ -15917,9 +16094,9 @@ function secImportar() {
       'llega a las cuentas con acceso a la carpeta.</div>' +
       '<h3>Sincronización automática con tu cuenta de Google</h3>' +
       '<p>' + (conectado
-        ? '<b>Cuenta conectada.</b> Al abrir la app se sincroniza ' +
-          'solo la carpeta de descargas SINAVE; la sincronización ' +
-          'completa de bases es manual con «Sincronizar ahora».'
+        ? '<b>Cuenta conectada.</b> Al abrir se sincroniza SINAVE ' +
+          'y luego las bases de componentes en segundo plano, solo ' +
+          'archivos cambiados. «Sincronizar ahora» fuerza la completa.'
         : (a.driveOAuthConectado
           ? 'Tu cuenta ya estaba conectada; el acceso de Google dura ' +
             'como una hora y se renueva solo al abrir. Si Google pide ' +
@@ -17145,9 +17322,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.47';
+var VERSION_APP = '3.48';
 var NOVEDADES_APP = [
-  'Larvario estrena logo: la larva de Aedes opción A en el menú de Secciones y en su encabezado.'];
+  'Al abrir, las bases de componentes se sincronizan solas en segundo plano, solo archivos cambiados y sin trabar la app.',
+  'La pestaña SINAVE sigue sincronizando únicamente la carpeta SINAVE; la sincronización completa manual sigue en Importar.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -17436,7 +17614,12 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave) {
     if (hayPuenteDrive() || tokenDriveOAuthVigente())
       setTimeout(function () {
-        sincronizarDrive(null, true, { soloSinave: true }); }, 2500);
+        
+        var primero = (estado.ajustes.carpetaSinave || '').trim()
+          ? sincronizarDrive(null, true, { soloSinave: true })
+          : Promise.resolve(0);
+        primero.then(programarSyncComponentes, programarSyncComponentes);
+      }, 2500);
     else if (estado.ajustes.driveOAuthConectado &&
         !_oauthRecienConectado) {
       var falloSilencioso = 0, yaIntento = false;
