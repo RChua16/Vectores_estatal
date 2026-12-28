@@ -1,8 +1,8 @@
 {
-  "versionCode": 66,
-  "versionName": "3.45",
-  "cambios": "Accesibilidad, oscuro automático, Excel, Consulta por voz y reporte de error",
+  "versionCode": 67,
+  "versionName": "3.46",
+  "cambios": "Tamaños normales, tablas legibles y letra adecuada",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "101c8e803b6beaeffb25ea4f8f7c2b53db1032101ea10802a82feda20294d011",
+  "sha256": "5e4be027c9c0db33cf5137be6fdb37791b7fe047ddf3b1f0ceadbfebf4590fa6",
   "tamano": 3414199
 }
