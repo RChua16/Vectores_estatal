@@ -1,8 +1,8 @@
 {
-  "versionCode": 68,
-  "versionName": "3.47",
-  "cambios": "Larvario estrena logo: larva de Aedes opción A en menú y encabezado",
+  "versionCode": 69,
+  "versionName": "3.48",
+  "cambios": "Sincronización automática incremental de componentes al abrir; SINAVE solo su carpeta",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "1cd5c3254d0f9f73f3bad662aa4ac7cf631e016244efc2f5dd5c210e675d7a8f",
+  "sha256": "1559f2362131ccf849eaaf816244aabbfb5b7184bfc4e3695af9669c3f7dadaf",
   "tamano": 3426487
 }
