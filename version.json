@@ -1,8 +1,8 @@
 {
-  "versionCode": 52,
-  "versionName": "3.31",
-  "cambios": "Modo presentación por jurisdicción para proyectar/compartir sin folios y resumen semanal automático compartible",
+  "versionCode": 53,
+  "versionName": "3.32",
+  "cambios": "Historial de cambios de bases al sincronizar y ruta de campo por cercanía solo al pedirla",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "ee0f65120fc86ba733518de6a141f374f9b7b454e86d9ba26005ce826e15ff40",
-  "tamano": 3385527
+  "sha256": "ccfff899369d42a2447193e8a4fabaac86c816b480b67c468cadc941c0031a80",
+  "tamano": 3389623
 }
