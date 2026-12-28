@@ -1,8 +1,8 @@
 {
-  "versionCode": 62,
-  "versionName": "3.41",
-  "cambios": "Corrección urgente de navegación inferior y pantalla en blanco",
+  "versionCode": 63,
+  "versionName": "3.42",
+  "cambios": "Corrección urgente de acceso y recuperación de registro",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "3fee8c8ba4e19dad1dabba7a57c1bbf66175dcdb1549191a28442fcc394a819a",
-  "tamano": 3401911
+  "sha256": "5fffa7d5323bf5c77da189b0bbcbb4ab57ebb89f5b6810f27aec0fb216d76c47",
+  "tamano": 3406007
 }
