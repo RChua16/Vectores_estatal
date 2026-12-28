@@ -1,8 +1,8 @@
 {
-  "versionCode": 55,
-  "versionName": "3.34",
-  "cambios": "Metas por jurisdicción y reporte oficial en PDF",
+  "versionCode": 56,
+  "versionName": "3.35",
+  "cambios": "Modo sin internet reforzado y tablero por rol desde la cuenta",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "ae57620140b84593b6783c052e9dd3a9a049acd89f2082b3ba38d5d4d4739c90",
+  "sha256": "296254c308a23638e7eafcd92fbd83352cb199fb047326d2786800a9ed2847bb",
   "tamano": 3393719
 }
