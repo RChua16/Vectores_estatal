@@ -296,6 +296,51 @@ body.campo main{padding-bottom:132px}
 #bienvenida .hoja{border-radius:28px 28px 0 0}
 @media(max-width:430px){header{padding:16px 14px 15px}.encabezado-fila{gap:9px}.perfil-avatar{width:42px;height:42px}.btn-tema{padding:8px 10px;font-size:11.5px}header h1{font-size:22px}#saludo-encabezado{font-size:12.5px;line-height:1.35}#subtitulo{font-size:11.5px;line-height:1.35}.menu-rejilla{grid-template-columns:1fr 1fr}.menu-tarjeta{flex-direction:column;align-items:flex-start;min-height:132px}.accesos-rapidos{gap:8px}.acceso-rapido{font-size:12px}.icono-seccion{width:50px;height:50px}}
 @media(max-width:340px){.menu-rejilla{grid-template-columns:1fr}.accesos-rapidos{grid-template-columns:repeat(2,1fr)}}
+
+/* v3.43: auditoría de textos, avisos centrados, guía y rendimiento */
+html,body{max-width:100%;overflow-x:hidden}
+*,*::before,*::after{min-width:0}
+main,.tarjeta,.formulario,.controles,.analisis,.desplegable,.vacio,.menu-hoja,.hoja,#aviso-flotante{overflow-wrap:anywhere;word-break:break-word}
+h1,h2,h3,h4,p,span,small,b,strong,label,summary,button,.chip,.btn,.btn-mini,.t-titulo,.t-valor,.t-detalle,.leyenda,.menu-tarjeta,.acceso-rapido{overflow-wrap:anywhere;word-break:break-word}
+button,.chip,.btn,.btn-mini{max-width:100%;white-space:normal;text-align:center;line-height:1.25}
+input,select,textarea{max-width:100%;width:100%}
+.controles label{flex-wrap:wrap}
+.controles label>select,.controles label>input{flex:1 1 180px}
+.controles .btn,.controles .btn-mini{flex:1 1 160px}
+.rejilla{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.rejilla-graficas{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.insumos-tarjetas{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+.tabla-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+th,td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;vertical-align:top}
+th{min-width:76px}
+#barra-anio label{display:flex;align-items:center;gap:7px;flex:1 1 150px}
+#nav button span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu-tarjeta>span:last-child{min-width:0}
+.grafica-cab{flex-wrap:wrap}
+.grafica-cab h3{flex:1 1 180px}
+.btn-descarga{white-space:normal}
+.consulta-pregunta-usuario,.consulta-respuesta-texto{overflow-wrap:anywhere}
+#bienvenida{align-items:center;justify-content:center;padding:16px}
+#bienvenida .hoja{border-radius:28px;max-height:88vh;padding:22px 20px 24px}
+#bienvenida ul{padding-left:20px;line-height:1.55}
+.ventana-centrada{position:fixed;inset:0;z-index:95;background:rgba(5,35,41,.56);display:flex;align-items:center;justify-content:center;padding:16px}
+.ventana-caja{background:var(--superficie);color:var(--texto);width:100%;max-width:520px;max-height:88vh;overflow-y:auto;border-radius:28px;padding:24px 22px;box-shadow:0 24px 60px rgba(0,0,0,.32);animation:aparecer .3s ease both}
+.ventana-caja h2{margin:0 0 8px}
+.ventana-caja p{line-height:1.55}
+.guia-pasos{display:flex;gap:7px;margin:16px 0}
+.guia-pasos i{height:7px;flex:1;border-radius:99px;background:var(--superficie2);border:1px solid var(--borde)}
+.guia-pasos i.activo{background:var(--teal)}
+.guia-icono{font-size:52px;line-height:1;margin:8px 0 12px}
+.guia-acciones{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.guia-acciones .btn{flex:1 1 170px}
+.guia-acciones .btn-mini{flex:1 1 120px}
+#aviso-flotante{left:50%;right:auto;top:50%;bottom:auto;width:min(520px,calc(100% - 24px));max-height:88vh;overflow-y:auto;opacity:0;transform:translate(-50%,-46%) scale(.97)}
+#aviso-flotante.visible{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#aviso-flotante .aviso-ok{width:100%;margin-top:14px;background:#fff;color:#07454d;border:0;border-radius:16px;padding:13px 18px;font-size:16px;font-weight:800}
+.esqueleto{padding:22px}
+.esqueleto-linea{height:16px;border-radius:99px;background:linear-gradient(90deg,var(--superficie2),var(--borde-suave),var(--superficie2));margin:12px 0;animation:pulsoSuave 1.1s ease infinite}
+.esqueleto-linea.corta{width:55%}
+@media(max-width:430px){main{padding-left:11px;padding-right:11px}.tarjeta,.formulario,.controles{padding:15px}th,td{padding:9px 8px}.aviso-cifra strong{font-size:38px}}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -6418,6 +6463,44 @@ function fmtExistencia(cantidad, presentacion, equivalente, unidadBase) {
       ' ' + esc(unidadBase) + ')</span>';
   return principal;
 }
+
+
+function textoQueCabeCanvas(ctx, texto, ancho) {
+  texto = String(texto == null ? '' : texto);
+  if (ctx.measureText(texto).width <= ancho) return texto;
+  var t = texto;
+  while (t.length > 1 && ctx.measureText(t + '…').width > ancho)
+    t = t.slice(0, -1);
+  return t + '…';
+}
+function envolverTextoCanvas(ctx, texto, ancho) {
+  var palabras = String(texto || '').split(/\s+/).filter(Boolean);
+  var lineas = [], actual = '';
+  palabras.forEach(function (pal) {
+    var prueba = actual ? actual + ' ' + pal : pal;
+    if (ctx.measureText(prueba).width <= ancho || !actual) actual = prueba;
+    else { lineas.push(actual); actual = pal; }
+  });
+  if (actual) lineas.push(actual);
+  return lineas.length ? lineas : [''];
+}
+
+function crearControlEtiquetasMapa(w, h, margen) {
+  var ocupadas = [], m = margen == null ? 4 : margen;
+  return function (x, y, ancho, alto) {
+    var r = { x: x - ancho / 2, y: y - alto / 2,
+      x2: x + ancho / 2, y2: y + alto / 2 };
+    if (r.x < m || r.y < m || r.x2 > w - m || r.y2 > h - m)
+      return false;
+    for (var i = 0; i < ocupadas.length; i++) {
+      var o = ocupadas[i];
+      if (r.x < o.x2 + 3 && r.x2 > o.x - 3 &&
+          r.y < o.y2 + 3 && r.y2 > o.y - 3) return false;
+    }
+    ocupadas.push(r);
+    return true;
+  };
+}
 function alertasActuales(dias) {
   var hoy = new Date().toISOString().slice(0, 10);
   return C.alertasCaducidad((estado.datos.nebulizacion || {}).lotes,
@@ -7078,10 +7161,13 @@ function mostrarAvisoFlotante(texto, fecha) {
       '<div class="aviso-cifra confirmados"><strong>' +
         (texto.confirmados || 0) +
         '</strong><span>Confirmados</span></div>' +
-    '</div>' + detalle;
-  div.querySelector('.aviso-cerrar').onclick = function () {
+    '</div>' + detalle +
+    '<button class="aviso-ok" type="button">Entendido</button>';
+  var cerrarAviso = function () {
     if (div.parentNode) div.parentNode.removeChild(div);
   };
+  div.querySelector('.aviso-cerrar').onclick = cerrarAviso;
+  div.querySelector('.aviso-ok').onclick = cerrarAviso;
   document.body.appendChild(div);
   setTimeout(function () { div.classList.add('visible'); }, 30);
   setTimeout(function () {
@@ -8700,6 +8786,9 @@ function tarjeta(titulo, valor, detalle) {
     (detalle ? '<div class="t-detalle">' + detalle + '</div>' : '') + '</div>';
 }
 function tabla(encabezados, filas) {
+  
+  var totalFilas = (filas || []).length;
+  if (totalFilas > 250) filas = filas.slice(0, 250);
   return '<div class="tabla-wrap"><table><thead><tr>' +
     encabezados.map(function (e) { return '<th>' + esc(e) + '</th>'; }).join('') +
     '</tr></thead><tbody>' + filas.map(function (f) {
@@ -8707,7 +8796,10 @@ function tabla(encabezados, filas) {
       var clase = Array.isArray(f) ? '' : (f.clase || '');
       return '<tr' + (clase ? ' class="' + clase + '"' : '') + '>' +
         celdas.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>';
-    }).join('') + '</tbody></table></div>';
+    }).join('') + '</tbody></table></div>' +
+    (totalFilas > 250 ? '<p class="t-detalle">Mostrando las primeras 250 de ' +
+      fmt(totalFilas) + ' filas para que la sección abra rápido; ' +
+      'los totales y descargas incluyen todas.</p>' : '');
 }
 
 var vistasGrafica = {};
@@ -10556,9 +10648,8 @@ function decidirRegistro(correo, estadoDecision) {
 }
 function bloqueRegistro() {
   var r = registroCuenta();
-  if (registroAprobado()) return '<div class="aviso"><b>Registro aprobado:</b> ' +
-    esc(etiquetaRol()) + (r.aprobadoPor ? ' · aprobado por ' + esc(r.aprobadoPor) : '') +
-    '. El rol está bloqueado; cambiarlo requiere nueva aprobación.</div>';
+  
+  if (registroAprobado()) return '';
   return '<div class="alerta"><b>Acceso pendiente de aprobación.</b> ' +
     (r.estado === 'rechazado' ? 'Tu solicitud fue rechazada; corrige rol/jurisdicciones y envíala de nuevo en Ajustes.' :
      r.estado === 'pendiente' ? 'Tu solicitud ya está enviada; la cuenta de trabajo de Ruben debe aprobarla. Mientras tanto solo ves Inicio, Importar y Ajustes.' :
@@ -10602,8 +10693,7 @@ function bloqueSinInternet() {
     (enLinea ? 'Puedes sincronizar las bases.' :
       'Todo lo último sincronizado sigue disponible en este teléfono: ' +
       'casos, PHMR, pendientes, mapas guardados e insumos.') +
-    ' Última actualización de datos: <b>' + esc(cuando) + '</b>. ' +
-    'Rol: <b>' + esc(etiquetaRol()) + '</b>.</div>';
+    ' Última actualización de datos: <b>' + esc(cuando) + '</b>.</div>';
 }
 
 
@@ -11114,6 +11204,7 @@ function dibujarMapa(destino) {
   if (mapaEstado.sectores && window.TV_GEOMETRIA_SECCIONES) {
     var secciones = C.decodificarGeometriaSecciones(window.TV_GEOMETRIA_SECCIONES);
     var dibujadasSec = 0;
+    var puedeEtiquetaSec = crearControlEtiquetasMapa(w, h, 5);
     ctx.strokeStyle = 'rgba(21,101,192,0.75)'; ctx.lineWidth = 1.1;
     secciones.forEach(function (sec) {
       if (jurs && sec.jur && jurs.indexOf(sec.jur) < 0) return;
@@ -11125,18 +11216,18 @@ function dibujarMapa(destino) {
       ctx.stroke();
       dibujadasSec++;
       
-      if (escala > 2500) {
+      if (escala > 5200) {
         var ex = X(sec.centro[0]), ey = Y(sec.centro[1]);
-        if (ex > 0 && ex < w && ey > 0 && ey < h) {
-          ctx.font = 'bold 11px Inter, system-ui'; ctx.textAlign = 'center';
-          ctx.fillStyle = 'rgba(255,255,255,0.75)';
-          var txtSec = String(sec.seccion);
-          ctx.fillRect(ex - ctx.measureText(txtSec).width / 2 - 3, ey - 8,
-            ctx.measureText(txtSec).width + 6, 15);
+        ctx.font = 'bold 11px Inter, system-ui'; ctx.textAlign = 'center';
+        var txtSec = String(sec.seccion);
+        var anchoSec = ctx.measureText(txtSec).width + 6;
+        if (puedeEtiquetaSec(ex, ey, anchoSec, 15)) {
+          ctx.fillStyle = 'rgba(255,255,255,0.82)';
+          ctx.fillRect(ex - anchoSec / 2, ey - 8, anchoSec, 15);
           ctx.fillStyle = '#0d47a1';
           ctx.fillText(txtSec, ex, ey + 3);
-          ctx.textAlign = 'left';
         }
+        ctx.textAlign = 'left';
       }
     });
     if (dibujadasSec) info.push('Sectores/secciones de tu capa: ' +
@@ -11708,11 +11799,14 @@ function controlesCapasZoom(clave, f) {
     '<span class="t-detalle">Pellizca o arrastra el mapa para ' +
     'acercar y moverte.</span>';
 }
-function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, tenue) {
+function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, tenue, opciones) {
+  opciones = opciones || {};
   if (!window.TV_GEOMETRIA_SECCIONES) return 0;
   var secciones = C.decodificarGeometriaSecciones(
     window.TV_GEOMETRIA_SECCIONES);
   var dibujadas = 0;
+  var puedeEtiqueta = crearControlEtiquetasMapa(w, h, 5);
+  var escalaEtiquetas = opciones.escalaEtiquetas || 5200;
   ctx.strokeStyle = tenue ? 'rgba(21,101,192,0.38)'
     : 'rgba(21,101,192,0.75)';
   ctx.lineWidth = tenue ? 0.7 : 1.1;
@@ -11725,14 +11819,16 @@ function dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, tenue) {
       : 'rgba(21,101,192,0.05)'; ctx.fill();
     ctx.stroke();
     dibujadas++;
-    if (escala > 2500 && ex > 0 && ex < w && ey > 0 && ey < h) {
+    if (opciones.etiquetas !== false && escala > escalaEtiquetas) {
       ctx.font = 'bold 11px Inter, system-ui'; ctx.textAlign = 'center';
       var txt = String(sec.seccion);
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.fillRect(ex - ctx.measureText(txt).width / 2 - 3, ey - 8,
-        ctx.measureText(txt).width + 6, 15);
-      ctx.fillStyle = '#0d47a1';
-      ctx.fillText(txt, ex, ey + 3);
+      var anchoTxt = ctx.measureText(txt).width + 6;
+      if (puedeEtiqueta(ex, ey, anchoTxt, 15)) {
+        ctx.fillStyle = 'rgba(255,255,255,0.82)';
+        ctx.fillRect(ex - anchoTxt / 2, ey - 8, anchoTxt, 15);
+        ctx.fillStyle = '#0d47a1';
+        ctx.fillText(txt, ex, ey + 3);
+      }
       ctx.textAlign = 'left';
     }
   });
@@ -12092,6 +12188,7 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
     ctx.strokeStyle = 'rgba(183,28,28,0.9)'; ctx.lineWidth = 1.8;
     ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
   });
+  var puedeConteoPoligono = crearControlEtiquetasMapa(w, h, 5);
   Object.keys(porPoligono).forEach(function (k) {
     var item = porPoligono[k], pol = item.geo.poligono;
     if (pol.bbox && (pol.bbox[2] < vistaLon0 || pol.bbox[0] > vistaLon1 ||
@@ -12123,11 +12220,13 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
     ctx.lineWidth = item.geo.nivel === 'sector' ? 1.6 : 1;
     if (item.serie && item.serie.rayado) ctx.setLineDash([5, 3]);
     ctx.stroke(); ctx.setLineDash([]);
-    if (item.n > 1 && escala > 2500) {
+    if (item.n > 1 && escala > 5200) {
       var ex = X(pol.centro[0]), ey = Y(pol.centro[1]);
-      if (ex > 0 && ex < w && ey > 0 && ey < h) {
-        ctx.fillStyle = '#17323a'; ctx.font = 'bold 10px Inter, system-ui';
-        ctx.textAlign = 'center'; ctx.fillText(fmt(item.n), ex, ey + 3);
+      ctx.font = 'bold 10px Inter, system-ui';
+      var txtN = fmt(item.n);
+      if (puedeConteoPoligono(ex, ey, ctx.measureText(txtN).width + 4, 13)) {
+        ctx.fillStyle = '#17323a';
+        ctx.textAlign = 'center'; ctx.fillText(txtN, ex, ey + 3);
         ctx.textAlign = 'left';
       }
     }
@@ -14775,19 +14874,30 @@ function esquinaLeyendaCasos(puntosXY, w, h, arriba, leyW, leyH) {
   return { x: mejor[0], y: mejor[1], tapados: menor };
 }
 function dibujarLeyendaCasos(ctx, w, h, arriba, puntosXY, lineas) {
-  var leyW = Math.min(252, w - 20), leyH = 34 + lineas.length * 16 + 34;
+  var leyW = Math.min(262, Math.max(190, w - 20));
+  
+  var lineasEnvueltas = [];
+  lineas.forEach(function (ln, i) {
+    ctx.font = (i === 0 ? 'bold 13px' : '12px') +
+      ' Inter, system-ui, sans-serif';
+    envolverTextoCanvas(ctx, ln, leyW - 18).forEach(function (parte) {
+      lineasEnvueltas.push({ texto: parte, titulo: i === 0 });
+    });
+  });
+  var leyH = 30 + lineasEnvueltas.length * 16 + 38;
   var pos = esquinaLeyendaCasos(puntosXY, w, h, arriba, leyW, leyH);
-  ctx.fillStyle = 'rgba(255,255,255,0.90)';
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.fillRect(pos.x, pos.y, leyW, leyH);
   ctx.strokeStyle = '#5a6b72'; ctx.lineWidth = 1.1;
   ctx.strokeRect(pos.x, pos.y, leyW, leyH);
   ctx.fillStyle = '#17323a'; ctx.textAlign = 'left';
-  lineas.forEach(function (ln, i) {
-    ctx.font = (i === 0 ? 'bold 13px' : '12px') +
+  lineasEnvueltas.forEach(function (ln, i) {
+    ctx.font = (ln.titulo ? 'bold 13px' : '12px') +
       ' Inter, system-ui, sans-serif';
-    ctx.fillText(ln, pos.x + 9, pos.y + 18 + i * 16);
+    ctx.fillText(textoQueCabeCanvas(ctx, ln.texto, leyW - 18),
+      pos.x + 9, pos.y + 18 + i * 16);
   });
-  var baseY = pos.y + 26 + lineas.length * 16;
+  var baseY = pos.y + 26 + lineasEnvueltas.length * 16;
   [['#b71c1c', 'Grave'], ['#ef6c00', 'Con alarma'],
    ['#f9a825', 'No grave'], ['#78909c', 'Otros']].forEach(function (op, i) {
     var lx = pos.x + 9 + (i % 2) * 118,
@@ -14797,7 +14907,7 @@ function dibujarLeyendaCasos(ctx, w, h, arriba, puntosXY, lineas) {
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = '#17323a';
     ctx.font = '12px Inter, system-ui, sans-serif';
-    ctx.fillText(op[1], lx + 15, ly);
+    ctx.fillText(textoQueCabeCanvas(ctx, op[1], leyW / 2 - 28), lx + 15, ly);
   });
   return pos;
 }
@@ -14835,7 +14945,8 @@ function dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
     ctx.lineWidth = sel ? 1.6 : 0.7; ctx.stroke();
   });
   if (conSectores)
-    dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, true);
+    dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, true,
+      { escalaEtiquetas: 9000 });
   if (conManzanas)
     dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
 }
@@ -15583,7 +15694,8 @@ function secAjustes() {
     '<button class="btn" id="guardar-nombre">Guardar cuenta</button>' +
     (!esAndroid ? '<button class="btn-mini" data-ir="importar">' +
       'Conectar mi cuenta de Google</button>' : '') +
-    '<button class="btn-mini" id="ver-bienvenida">Ver mensaje de bienvenida</button></div>' +
+    '<button class="btn-mini" id="ver-bienvenida">Ver mensaje de bienvenida</button>' +
+    '<button class="btn-mini" id="ver-guia">Ver guía de primera vez</button></div>' +
     '<h3>Diseño</h3><div class="formulario">' +
     '<div class="segmentado" id="segmento-tema">' +
     [['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Sistema']]
@@ -15873,8 +15985,15 @@ function render() {
   var timer = setTimeout(function () {
     if (seq === _renderSeq) mostrarCargando('Cargando sección…');
   }, 140);
+  
+  var contenidoPrevio = $('#contenido');
+  if (!conservar && contenidoPrevio)
+    contenidoPrevio.innerHTML = '<div class="tarjeta esqueleto" ' +
+      'aria-label="Cargando sección"><div class="esqueleto-linea corta">' +
+      '</div><div class="esqueleto-linea"></div>' +
+      '<div class="esqueleto-linea"></div></div>';
   requestAnimationFrame(function () {
-    setTimeout(function () {
+    var ejecutarRender = function () {
       if (seq !== _renderSeq) { clearTimeout(timer); return; }
       var permitidasRender = seccionesPorRol();
       var sec = permitidasRender.filter(function (x) { return x[0] === estado.seccion; })[0];
@@ -15906,7 +16025,10 @@ function render() {
       } else {
         window.scrollTo(0, 0);
       }
-    }, 0);
+    };
+    if (window.requestIdleCallback)
+      requestIdleCallback(ejecutarRender, { timeout: 180 });
+    else setTimeout(ejecutarRender, 0);
   });
 }
 function enlazarNav() {
@@ -16132,6 +16254,8 @@ function enlazar() {
   };
   var vb = $('#ver-bienvenida');
   if (vb) vb.onclick = function () { mostrarBienvenida(); };
+  var vg = $('#ver-guia');
+  if (vg) vg.onclick = function () { mostrarGuiaPrimeraVez(true); };
   $$('[data-reset-grafica]').forEach(function (b) {
     b.onclick = function () {
       vistasGrafica[b.dataset.resetGrafica] = { zoom: 1, inicio: 0 };
@@ -16562,29 +16686,143 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.42';
+var VERSION_APP = '3.43';
 var NOVEDADES_APP = [
-  'Corrección urgente de acceso: quien ya usaba Vectores Estatal recupera todas sus secciones sin quedar pendiente.',
-  'La cuenta de trabajo de Ruben tiene acceso completo y es la única que aprueba registros.',
-  'Si un registro quedó pendiente por error, la app lo recupera localmente y lo sincroniza.'];
+  'Ningún texto queda fuera de tarjetas, botones o leyendas; la animación de casos ya no empalma números de sector.',
+  'Los avisos de casos y novedades aparecen centrados en la pantalla.',
+  'Guía breve de primera vez en 4 pasos y secciones que cargan por partes para no colgarse.',
+  'El mensaje de usuario aprobado y tu rol solo sale una vez.'];
+
+var _colaVentanasInicio = [];
+var _ventanaInicioActiva = false;
+function encolarVentanaInicio(fn) {
+  _colaVentanasInicio.push(fn);
+  siguienteVentanaInicio();
+}
+function siguienteVentanaInicio() {
+  if (_ventanaInicioActiva || !_colaVentanasInicio.length) return;
+  _ventanaInicioActiva = true;
+  var fn = _colaVentanasInicio.shift();
+  fn(function () {
+    _ventanaInicioActiva = false;
+    siguienteVentanaInicio();
+  });
+}
+function mostrarVentanaCentrada(html, alCerrar) {
+  var fondo = document.createElement('div');
+  fondo.className = 'ventana-centrada';
+  fondo.setAttribute('role', 'dialog');
+  fondo.setAttribute('aria-modal', 'true');
+  fondo.innerHTML = '<div class="ventana-caja">' + html + '</div>';
+  document.body.appendChild(fondo);
+  return {
+    fondo: fondo,
+    cerrar: function () {
+      if (fondo.parentNode) fondo.parentNode.removeChild(fondo);
+      if (alCerrar) alCerrar();
+    }
+  };
+}
 function mostrarNovedadesSiActualizo() {
   var previa = null;
-  try {
-    previa = localStorage.getItem('tv-version-vista');
-    localStorage.setItem('tv-version-vista', VERSION_APP);
-  } catch (e) { return; }
-  if (!previa || previa === VERSION_APP) return;
-  var el = $('#bienvenida');
-  if (!el) return;
-  el.innerHTML = '<div class="hoja">' +
-    '<h2>Novedades de la versión ' + VERSION_APP + '</h2>' +
-    '<ul>' + NOVEDADES_APP.map(function (n) {
-      return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' +
-    '<button class="btn grande" id="novedades-ok">OK</button></div>';
-  el.classList.add('visible');
-  $('#novedades-ok').onclick = function () {
-    el.classList.remove('visible');
-  };
+  try { previa = localStorage.getItem('tv-version-vista'); }
+  catch (e) { return; }
+  if (!previa) {
+    try { localStorage.setItem('tv-version-vista', VERSION_APP); } catch (e) {}
+    return;
+  }
+  if (previa === VERSION_APP) return;
+  encolarVentanaInicio(function (listo) {
+    var v = mostrarVentanaCentrada(
+      '<h2>Novedades de la versión ' + VERSION_APP + '</h2>' +
+      '<ul>' + NOVEDADES_APP.map(function (n) {
+        return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' +
+      '<button class="btn grande" id="novedades-ok">OK</button>', listo);
+    $('#novedades-ok', v.fondo).onclick = function () {
+      try { localStorage.setItem('tv-version-vista', VERSION_APP); } catch (e) {}
+      v.cerrar();
+    };
+  });
+}
+function mostrarAprobadoSiNuevo() {
+  if (!registroAprobado()) return;
+  var r = registroCuenta();
+  var llave = [r.correo || correoRegistro() || '', etiquetaRol(),
+    r.aprobadoPor || ''].join('|');
+  var vista = '';
+  try { vista = localStorage.getItem('tv-registro-aprobado-visto') || ''; }
+  catch (e) { return; }
+  if (vista === llave || mostrarAprobadoSiNuevo._enCola === llave) return;
+  mostrarAprobadoSiNuevo._enCola = llave;
+  encolarVentanaInicio(function (listo) {
+    var v = mostrarVentanaCentrada(
+      '<div class="guia-icono">✅</div>' +
+      '<h2>Usuario aprobado</h2>' +
+      '<p>Tu acceso está activo como <b>' + esc(etiquetaRol()) + '</b>' +
+      (r.aprobadoPor ? ', aprobado por ' + esc(r.aprobadoPor) : '') +
+      '.</p><p class="t-detalle">Este mensaje solo aparece una vez. ' +
+      'El rol está bloqueado; cambiarlo requiere nueva aprobación.</p>' +
+      '<button class="btn grande" id="aprobado-ok">OK</button>', listo);
+    $('#aprobado-ok', v.fondo).onclick = function () {
+      try { localStorage.setItem('tv-registro-aprobado-visto', llave); }
+      catch (e) {}
+      mostrarAprobadoSiNuevo._enCola = '';
+      v.cerrar();
+    };
+  });
+}
+var PASOS_GUIA = [
+  ['🏠', 'Inicio: lo importante de hoy',
+   'Casos, pendientes, PHMR e insumos en tarjetas. Toca un acceso rápido para ir directo a Hotspots, PHMR, Nebulizar o Consulta IA.'],
+  ['🦟', 'Casos SINAVE sin abrir Excel',
+   'Cada mañana la app sincroniza solo la carpeta SINAVE y avisa en la barra. En SINAVE compartes el mensaje y la tabla del día.'],
+  ['🗺️', 'Secciones y mapas',
+   'En Secciones está todo: campo, análisis y gestión. En los mapas filtra por municipio, acerca con los dedos y descarga imágenes o animaciones presentables.'],
+  ['🤖', 'Pregunta en palabras simples',
+   'En Consulta escribe como hablas: «¿qué pendientes vencidos tengo?» o «¿y en Guadalupe?». La respuesta trae cifras y recomendación.']];
+function mostrarGuiaPrimeraVez(forzar) {
+  var vista = false;
+  try { vista = !!localStorage.getItem('tv-guia-primera-vez-vista'); }
+  catch (e) {}
+  if (vista && !forzar) return;
+  encolarVentanaInicio(function (listo) {
+    var paso = 0;
+    var v = mostrarVentanaCentrada('<div id="guia-contenido"></div>', listo);
+    var pintar = function () {
+      var p = PASOS_GUIA[paso];
+      $('#guia-contenido', v.fondo).innerHTML =
+        '<div class="guia-pasos">' + PASOS_GUIA.map(function (_, i) {
+          return '<i class="' + (i <= paso ? 'activo' : '') + '"></i>';
+        }).join('') + '</div>' +
+        '<div class="guia-icono">' + p[0] + '</div>' +
+        '<h2>' + esc(p[1]) + '</h2><p>' + esc(p[2]) + '</p>' +
+        '<p class="t-detalle">Paso ' + (paso + 1) + ' de ' +
+        PASOS_GUIA.length + '</p>' +
+        '<div class="guia-acciones">' +
+        (paso < PASOS_GUIA.length - 1
+          ? '<button class="btn-mini" id="guia-omitir">Omitir</button>' +
+            '<button class="btn" id="guia-siguiente">Siguiente</button>'
+          : '<button class="btn" id="guia-empezar">Empezar</button>') +
+        '</div>';
+      var terminar = function () {
+        try { localStorage.setItem('tv-guia-primera-vez-vista', '1'); }
+        catch (e) {}
+        v.cerrar();
+      };
+      var sig = $('#guia-siguiente', v.fondo);
+      if (sig) sig.onclick = function () { paso++; pintar(); };
+      var omitir = $('#guia-omitir', v.fondo);
+      if (omitir) omitir.onclick = terminar;
+      var empezar = $('#guia-empezar', v.fondo);
+      if (empezar) empezar.onclick = terminar;
+    };
+    pintar();
+  });
+}
+function mostrarVentanasInicio() {
+  mostrarNovedadesSiActualizo();
+  mostrarAprobadoSiNuevo();
+  mostrarGuiaPrimeraVez(false);
 }
 
 
@@ -16698,7 +16936,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   mostrarBloqueo(function () {
     render();
     if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
-    else mostrarNovedadesSiActualizo();
+    else mostrarVentanasInicio();
   });
   actualizarResumenNativo();
   revisarAlertasInsumos(false);
