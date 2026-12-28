@@ -1,8 +1,8 @@
 {
-  "versionCode": 57,
-  "versionName": "3.36",
-  "cambios": "Impacto Hotspot: PHMR antes y después de nebulizar",
+  "versionCode": 58,
+  "versionName": "3.37",
+  "cambios": "Consulta IA abre al instante",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "24b6cfb19ebe5dd05ad3084959313d015b1752267103fea31f55d7c0da9a2fff",
+  "sha256": "f88e594d1502dc049d559617830feceb81661a631d5883ed17153de563a064f5",
   "tamano": 3393719
 }
