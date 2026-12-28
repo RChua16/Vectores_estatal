@@ -1,8 +1,8 @@
 {
-  "versionCode": 65,
-  "versionName": "3.44",
-  "cambios": "Diseño clásico/nuevo, QR registro y descarga, respaldo configuración e indicador sincronización",
+  "versionCode": 66,
+  "versionName": "3.45",
+  "cambios": "Accesibilidad, oscuro automático, Excel, Consulta por voz y reporte de error",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "b15901a11dffe6bd9d1c0b67343f1fcf9d9642926e697b98e5ce06ad47a5681f",
+  "sha256": "101c8e803b6beaeffb25ea4f8f7c2b53db1032101ea10802a82feda20294d011",
   "tamano": 3414199
 }
