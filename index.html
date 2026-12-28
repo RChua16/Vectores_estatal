@@ -6554,7 +6554,10 @@ var estado = {
     driveOAuthClientId: DRIVE_OAUTH_CLIENT_ID_DEFAULT, driveOAuthConectado: false,
     driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '',
     tema: 'sistema', cuentaGoogle: { nombre: '', correo: '', foto: '' },
-    pinHash: '', pinSal: '', biometrico: false, rol: 'supervisor' },
+    pinHash: '', pinSal: '', biometrico: false, rol: 'supervisor',
+    registro: { estado: 'sin-registro', correo: '', nombre: '', jurs: [],
+      rolSolicitado: 'supervisor', rolAprobado: '', aprobadoPor: '',
+      motivo: '', actualizado: '', puedeAprobar: false, error: '' } },
   versionDatos: 0,
   catalogoAprendido: {}, 
   existencias: [],
@@ -7781,7 +7784,8 @@ function conectarDriveOAuth(silencioso) {
     '&redirect_uri=' + encodeURIComponent(redirectUriOAuth()) +
     '&response_type=token' +
     '&scope=' + encodeURIComponent(
-      'openid email profile https://www.googleapis.com/auth/drive.readonly') +
+      'openid email profile https://www.googleapis.com/auth/drive.readonly ' +
+      'https://www.googleapis.com/auth/drive.file') +
     '&include_granted_scopes=true' +
     '&state=' + encodeURIComponent(state) +
     (silencioso ? '&prompt=none' : '&prompt=select_account');
@@ -10234,27 +10238,210 @@ var ROLES_CUENTA = [
   ['jefe', 'Jefe / estatal', 'Todo el estado, indicadores y presentación'],
   ['supervisor', 'Supervisor', 'Sus jurisdicciones y todas las secciones'],
   ['tecnico', 'Técnico de campo', 'Su zona, pendientes y trabajo de campo']];
+function registroCuenta() {
+  if (!estado.ajustes.registro) estado.ajustes.registro = {
+    estado: 'sin-registro', correo: '', nombre: '', jurs: [],
+    rolSolicitado: estado.ajustes.rol || 'supervisor', rolAprobado: '',
+    aprobadoPor: '', motivo: '', actualizado: '', puedeAprobar: false, error: '' };
+  return estado.ajustes.registro;
+}
+function registroAprobado() { return registroCuenta().estado === 'aprobado'; }
 function rolCuenta() {
-  return ROLES_CUENTA.some(function (r) { return r[0] === estado.ajustes.rol; })
-    ? estado.ajustes.rol : 'supervisor';
+  var r = registroCuenta();
+  var rol = registroAprobado() ? r.rolAprobado : r.rolSolicitado;
+  return ROLES_CUENTA.some(function (x) { return x[0] === rol; }) ? rol : 'supervisor';
 }
 function etiquetaRol() {
-  return ROLES_CUENTA.filter(function (r) { return r[0] === rolCuenta(); })[0][1];
+  var base = ROLES_CUENTA.filter(function (r) { return r[0] === rolCuenta(); })[0][1];
+  return registroAprobado() ? base : base + ' (pendiente de aprobación)';
 }
 function seccionesPorRol() {
+  if (!registroAprobado())
+    return SECCIONES.filter(function (s) {
+      return ['inicio','importar','ajustes'].indexOf(s[0]) >= 0; });
   if (rolCuenta() !== 'tecnico') return SECCIONES;
   var permitidas = ['inicio','casos','phmr','sinave','nebulizacion','rociado',
     'larvario','entomologia','insumos','importar','ajustes'];
   return SECCIONES.filter(function (s) { return permitidas.indexOf(s[0]) >= 0; });
 }
-function selectorRolHtml(id) {
+function selectorRolHtml(id, seleccionado) {
   return '<label><b>Tu rol en el tablero</b><select id="' + id + '">' +
     ROLES_CUENTA.map(function (r) {
       return '<option value="' + r[0] + '"' +
-        (rolCuenta() === r[0] ? ' selected' : '') + '>' + r[1] +
+        ((seleccionado || rolCuenta()) === r[0] ? ' selected' : '') + '>' + r[1] +
         ' — ' + r[2] + '</option>';
     }).join('') + '</select></label>';
 }
+
+
+var _solicitudesRegistro = [];
+function correoRegistro() {
+  return (cuentaGoogle().correo || registroCuenta().correo || '').trim().toLowerCase();
+}
+function idCarpetaRegistro() {
+  var texto = String(estado.ajustes.carpetaDrive || '');
+  var m = texto.match(/folders\/([A-Za-z0-9_-]+)/) || texto.match(/[?&]id=([A-Za-z0-9_-]+)/);
+  return m ? m[1] : (/^[A-Za-z0-9_-]{20,}$/.test(texto.trim()) ? texto.trim() : '');
+}
+function nombreArchivoRegistro(tipo, correo) {
+  return 'vectores-registro-' + tipo + '-' +
+    encodeURIComponent(correo).replace(/%/g, '_') + '.json';
+}
+function aplicarDecisionRegistro(solicitud, decision) {
+  var r = registroCuenta();
+  if (!solicitud) return false;
+  r.correo = solicitud.correo; r.nombre = solicitud.nombre || r.nombre;
+  r.jurs = solicitud.jurs || []; r.rolSolicitado = solicitud.rolSolicitado;
+  r.actualizado = solicitud.actualizado || '';
+  if (decision && decision.solicitudActualizada === solicitud.actualizado) {
+    r.estado = decision.estado; r.aprobadoPor = decision.aprobadoPor || '';
+    r.motivo = decision.motivo || '';
+    if (decision.estado === 'aprobado') {
+      r.rolAprobado = decision.rolAprobado || solicitud.rolSolicitado;
+      estado.ajustes.rol = r.rolAprobado;
+      estado.ajustes.jurs = (decision.jurs || solicitud.jurs || []).slice();
+      estado.ajustes.verTodo = r.rolAprobado === 'jefe' || !estado.ajustes.jurs.length;
+      estado.ajustes.configurado = true;
+    }
+  } else if (r.estado !== 'aprobado') r.estado = 'pendiente';
+  return true;
+}
+function leerJsonDriveApi(id) {
+  return driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(id) + '?alt=media&supportsAllDrives=true')
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (t) { try { return JSON.parse(t); } catch (e) { return null; } });
+}
+function subirJsonRegistro(nombre, objeto) {
+  var carpeta = idCarpetaRegistro();
+  if (!carpeta) return Promise.reject(new Error('Falta pegar el enlace de la carpeta de bases en Importar.'));
+  if (!tokenDriveOAuthVigente())
+    return Promise.reject(new Error('Conecta tu cuenta de Google autorizada para enviar el registro.'));
+  var q = encodeURIComponent("'" + carpeta + "' in parents and name = '" + nombre + "' and trashed = false");
+  return driveApiFetch('https://www.googleapis.com/drive/v3/files?q=' + q +
+    '&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true')
+    .then(function (r) { return r.json(); }).then(function (datos) {
+      var existente = (datos.files || [])[0];
+      var limite = 'vectores' + Date.now();
+      var meta = existente ? { name: nombre } : { name: nombre, parents: [carpeta] };
+      var cuerpo = '--' + limite + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+        JSON.stringify(meta) + '\r\n--' + limite +
+        '\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify(objeto) +
+        '\r\n--' + limite + '--';
+      var url = 'https://www.googleapis.com/upload/drive/v3/files' +
+        (existente ? '/' + encodeURIComponent(existente.id) : '') +
+        '?uploadType=multipart&supportsAllDrives=true';
+      return driveApiFetch(url, { method: existente ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + limite }, body: cuerpo });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.status === 403
+        ? 'Tu cuenta no tiene permiso de edición en la carpeta autorizada; pide al jefe que te dé acceso de editor solo para registrarte/aprobar.'
+        : 'Drive rechazó el registro (HTTP ' + r.status + ').');
+      return r.json();
+    });
+}
+function sincronizarRegistro() {
+  var carpeta = idCarpetaRegistro();
+  if (!carpeta) return Promise.resolve(false);
+  var leerLista;
+  if (tokenDriveOAuthVigente()) {
+    leerLista = listarCarpetaDriveApi(carpeta).then(function (archivos) {
+      var regs = archivos.filter(function (a) { return /^vectores-registro-.*\.json$/.test(a.nombre); });
+      return Promise.all(regs.map(function (a) { return leerJsonDriveApi(a.id); }));
+    });
+  } else if (hayPuenteDrive()) {
+    leerLista = listarCarpetaDrive(carpeta).then(function (archivos) {
+      var regs = archivos.filter(function (a) { return /^vectores-registro-.*\.json$/.test(a.nombre); });
+      return Promise.all(regs.map(function (a) {
+        return driveNativo('driveFetchText', C.urlDescargaDrive(a.id))
+          .then(function (r) { try { return JSON.parse(r.body); } catch (e) { return null; } });
+      }));
+    });
+  } else return Promise.resolve(false);
+  return leerLista.then(function (objetos) {
+    var solicitudes = {}, decisiones = {};
+    (objetos || []).filter(Boolean).forEach(function (o) {
+      if (o.tipo === 'solicitud' && o.correo) solicitudes[o.correo] = o;
+      if (o.tipo === 'decision' && o.correo) decisiones[o.correo] = o;
+    });
+    _solicitudesRegistro = Object.keys(solicitudes).map(function (correo) {
+      return { solicitud: solicitudes[correo], decision: decisiones[correo] || null }; });
+    var correo = correoRegistro();
+    if (correo && solicitudes[correo]) aplicarDecisionRegistro(solicitudes[correo], decisiones[correo]);
+    var r = registroCuenta();
+    r.puedeAprobar = registroAprobado() && ['jefe','supervisor'].indexOf(r.rolAprobado) >= 0;
+    var revisarCapacidad = Promise.resolve();
+    if (tokenDriveOAuthVigente() && !r.puedeAprobar) {
+      revisarCapacidad = driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
+        encodeURIComponent(carpeta) + '?fields=capabilities(canEdit)&supportsAllDrives=true')
+        .then(function (resp) { return resp.ok ? resp.json() : null; })
+        .then(function (f) { if (f && f.capabilities && f.capabilities.canEdit) r.puedeAprobar = true; })
+        .catch(function () {});
+    }
+    return revisarCapacidad.then(function () {
+      r.error = ''; return guardarAjustes().then(function () { return true; }); });
+  }).catch(function (e) {
+    registroCuenta().error = e.message || 'No se pudo revisar el registro.';
+    return guardarAjustes().then(function () { return false; });
+  });
+}
+function enviarSolicitudRegistro(nombre, rol, jurs) {
+  var correo = correoRegistro();
+  if (!correo || !tokenDriveOAuthVigente())
+    return Promise.reject(new Error('Primero conecta tu cuenta de Google autorizada; el correo sale de esa cuenta, no se escribe a mano.'));
+  var solicitud = { tipo: 'solicitud', correo: correo, nombre: nombre || nombrePerfil(),
+    rolSolicitado: rol, jurs: jurs, actualizado: new Date().toISOString() };
+  return subirJsonRegistro(nombreArchivoRegistro('solicitud', correo), solicitud)
+    .then(function () {
+      var r = registroCuenta();
+      r.correo = correo; r.nombre = solicitud.nombre; r.jurs = jurs;
+      r.rolSolicitado = rol; r.actualizado = solicitud.actualizado;
+      if (!registroAprobado()) r.estado = 'pendiente';
+      estado.ajustes.nombreSupervisor = solicitud.nombre;
+      estado.ajustes.bienvenidaVista = true; estado.ajustes.configurado = true;
+      return guardarAjustes();
+    });
+}
+function decidirRegistro(correo, estadoDecision) {
+  var par = _solicitudesRegistro.filter(function (x) { return x.solicitud.correo === correo; })[0];
+  if (!par) return Promise.reject(new Error('Solicitud no encontrada; actualiza la lista.'));
+  if (!registroCuenta().puedeAprobar)
+    return Promise.reject(new Error('Solo un jefe/supervisor aprobado o editor de la carpeta puede aprobar.'));
+  var decision = { tipo: 'decision', correo: correo, estado: estadoDecision,
+    rolAprobado: par.solicitud.rolSolicitado, jurs: par.solicitud.jurs,
+    solicitudActualizada: par.solicitud.actualizado,
+    aprobadoPor: correoRegistro(), actualizado: new Date().toISOString(), motivo: '' };
+  return subirJsonRegistro(nombreArchivoRegistro('decision', correo), decision)
+    .then(function () { return sincronizarRegistro(); });
+}
+function bloqueRegistro() {
+  var r = registroCuenta();
+  if (registroAprobado()) return '<div class="aviso"><b>Registro aprobado:</b> ' +
+    esc(etiquetaRol()) + (r.aprobadoPor ? ' · aprobado por ' + esc(r.aprobadoPor) : '') +
+    '. El rol está bloqueado; cambiarlo requiere nueva aprobación.</div>';
+  return '<div class="alerta"><b>Acceso pendiente de aprobación.</b> ' +
+    (r.estado === 'rechazado' ? 'Tu solicitud fue rechazada; corrige rol/jurisdicciones y envíala de nuevo en Ajustes.' :
+     r.estado === 'pendiente' ? 'Tu solicitud ya está enviada; un jefe o supervisor autorizado debe aprobarla. Mientras tanto solo ves Inicio, Importar y Ajustes.' :
+     'Completa tu registro con tu cuenta de Google en Ajustes y espera la aprobación del jefe. Mientras tanto solo ves Inicio, Importar y Ajustes.') +
+    (r.error ? '<br>' + esc(r.error) : '') + '</div>';
+}
+function bloqueAprobacionesRegistro() {
+  var r = registroCuenta();
+  if (!r.puedeAprobar) return '';
+  var pendientes = _solicitudesRegistro.filter(function (x) {
+    return !x.decision || x.decision.solicitudActualizada !== x.solicitud.actualizado; });
+  return '<h3>Aprobaciones de registro</h3><div class="formulario">' +
+    (pendientes.length ? pendientes.map(function (x) {
+      var sol = x.solicitud;
+      return '<p><b>' + esc(sol.nombre || sol.correo) + '</b> · ' + esc(sol.correo) +
+        '<br>Rol solicitado: <b>' + esc(sol.rolSolicitado) + '</b> · Jurisdicciones: ' +
+        esc((sol.jurs || []).join(', ') || 'todo el estado') + '</p>' +
+        '<button class="btn-mini" data-aprobar-registro="' + esc(sol.correo) + '">Aprobar</button> ' +
+        '<button class="btn-mini" data-rechazar-registro="' + esc(sol.correo) + '">Rechazar</button>';
+    }).join('') : '<p class="t-detalle">Sin solicitudes pendientes. Toca «Revisar registro» para actualizar.</p>') +
+    '</div>';
+}
+
 function antiguedadDatos() {
   var fechas = [];
   Object.keys(estado.datos).forEach(function (tipo) {
@@ -10348,6 +10535,7 @@ function bloqueImpactoHotspot() {
 }
 
 function secInicio() {
+  if (!registroAprobado()) return '<h2>Inicio</h2>' + bloqueRegistro() + bloqueSinInternet();
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
   var dengue = C.filtrar(regs('dengue'), jurs);
@@ -10360,7 +10548,7 @@ function secInicio() {
     .filter(function (r) { return /pendiente/i.test(r.resultado); }).length;
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(90);
-  var html = '<h2>Inicio</h2>' + bloqueSinInternet() + bloqueVistazo() +
+  var html = '<h2>Inicio</h2>' + bloqueRegistro() + bloqueSinInternet() + bloqueVistazo() +
     bloqueComparativa() + bloqueResumenSemanal() +
     bloqueComparativaAnioAnterior() + bloqueRutaDia() +
     '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
@@ -15205,7 +15393,16 @@ function secAjustes() {
     esc(nombrePerfil()) + '" placeholder="¿Qué supervisor eres?"></label>' +
     '<label>Correo de tu cuenta de Google<input id="correo-cuenta" type="email" value="' +
     esc(cuenta.correo || '') + '" placeholder="tu.cuenta@gmail.com"></label>' +
-    selectorRolHtml('rol-cuenta') +
+    selectorRolHtml('rol-cuenta', registroCuenta().rolSolicitado) +
+    bloqueRegistro() +
+    '<p class="t-detalle">Registro con Google: el correo debe salir de tu cuenta conectada. ' +
+    'La solicitud guarda solo nombre, correo, rol y jurisdicciones en la carpeta de bases ya autorizada; ' +
+    'un jefe/supervisor aprobado la aprueba. En Android el registro/aprobación se hace en la versión web ' +
+    'con Google y aquí se revisa el estado con la carpeta vinculada.</p>' +
+    '<button class="btn" id="enviar-registro">Enviar solicitud / cambio de rol</button>' +
+    '<button class="btn-mini" id="revisar-registro">Revisar registro</button>' +
+    (esAndroid ? '<button class="btn-mini" id="abrir-registro-web">Abrir registro web con Google</button>' : '') +
+    bloqueAprobacionesRegistro() +
     '<button class="btn" id="guardar-nombre">Guardar cuenta</button>' +
     (!esAndroid ? '<button class="btn-mini" data-ir="importar">' +
       'Conectar mi cuenta de Google</button>' : '') +
@@ -15580,6 +15777,7 @@ function enlazar() {
       var sel = $$('.jur-check').filter(function (c) { return c.checked; })
         .map(function (c) { return parseInt(c.value, 10); });
       
+      if (registroAprobado()) { guardarAjustes(); return; }
       estado.ajustes.jurs = sel;
       if (!sel.length) estado.ajustes.verTodo = true;
       estado.ajustes.configurado = true; guardarAjustes(); render();
@@ -15588,12 +15786,35 @@ function enlazar() {
   var gn = $('#guardar-nombre');
   if (gn) gn.onclick = function () {
     estado.ajustes.nombreSupervisor = $('#nombre-supervisor').value.trim();
-    if ($('#rol-cuenta')) estado.ajustes.rol = $('#rol-cuenta').value;
+    if ($('#rol-cuenta')) registroCuenta().rolSolicitado = $('#rol-cuenta').value;
     cuentaGoogle().nombre = estado.ajustes.nombreSupervisor;
-    var correo = $('#correo-cuenta');
-    if (correo) cuentaGoogle().correo = correo.value.trim();
     guardarAjustes().then(render);
   };
+  var btnRegistro = $('#enviar-registro');
+  if (btnRegistro) btnRegistro.onclick = function () {
+    var selReg = $$('.jur-check').filter(function (c) { return c.checked; })
+      .map(function (c) { return parseInt(c.value, 10); });
+    if (($('#ver-todo') || {}).checked) selReg = [];
+    enviarSolicitudRegistro($('#nombre-supervisor').value.trim(),
+      $('#rol-cuenta') ? $('#rol-cuenta').value : 'supervisor', selReg)
+      .then(function () { alert('Solicitud enviada; pendiente de aprobación del jefe.'); render(); })
+      .catch(function (e) { alert(e.message); });
+  };
+  var btnRevisarRegistro = $('#revisar-registro');
+  if (btnRevisarRegistro) btnRevisarRegistro.onclick = function () {
+    sincronizarRegistro().then(render); };
+  var btnRegistroWeb = $('#abrir-registro-web');
+  if (btnRegistroWeb) btnRegistroWeb.onclick = function () {
+    var urlReg = 'https://rchua16.github.io/Vectores_estatal/';
+    if (window.TableroNative && window.TableroNative.abrirEnlace)
+      window.TableroNative.abrirEnlace(urlReg); else window.open(urlReg, '_blank', 'noopener');
+  };
+  $$('[data-aprobar-registro]').forEach(function (b) {
+    b.onclick = function () { decidirRegistro(b.dataset.aprobarRegistro, 'aprobado')
+      .then(render).catch(function (e) { alert(e.message); }); }; });
+  $$('[data-rechazar-registro]').forEach(function (b) {
+    b.onclick = function () { decidirRegistro(b.dataset.rechazarRegistro, 'rechazado')
+      .then(render).catch(function (e) { alert(e.message); }); }; });
   $$('#segmento-tema button').forEach(function (b) {
     b.onclick = function () {
       estado.ajustes.tema = b.dataset.tema;
@@ -16076,9 +16297,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.37';
+var VERSION_APP = '3.38';
 var NOVEDADES_APP = [
-  'Consulta IA abre al instante: la pregunta se pinta primero y el resumen carga por partes.'];
+  'Registro con cuenta de Google y aprobación del jefe: rol y jurisdicciones quedan bloqueados hasta aprobarse; cambiarlos requiere nueva aprobación.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
@@ -16111,7 +16332,12 @@ function mostrarBienvenida() {
     'tus jurisdicciones.</p>' +
     '<label><b>¿Qué supervisor eres?</b>' +
     '<input type="text" id="bv-nombre" placeholder="Tu nombre (opcional)" value="' +
-    esc(a.nombreSupervisor || '') + '"></label>' + selectorRolHtml('bv-rol') +
+    esc(a.nombreSupervisor || '') + '"></label>' +
+    '<p class="t-detalle">Registro con tu cuenta de Google autorizada: ' +
+    (cuentaGoogle().correo ? 'conectada como <b>' + esc(cuentaGoogle().correo) + '</b>.' :
+      'conecta tu cuenta en Importar/Ajustes; en Android ábrelo en la versión web.') +
+    ' Tu rol queda pendiente hasta que el jefe lo apruebe.</p>' +
+    selectorRolHtml('bv-rol', registroCuenta().rolSolicitado) +
     '<p><b>¿Cuáles son las jurisdicciones a tu cargo?</b></p>' +
     '<div class="jur-lista">' + C.JURISDICCIONES.map(function (j) {
       return '<label><input type="checkbox" class="bv-jur" value="' + j.id + '"' +
@@ -16123,21 +16349,26 @@ function mostrarBienvenida() {
     '<div class="jur-lista"><label><input type="checkbox" id="bv-todas"' +
     (a.verTodo ? ' checked' : '') +
     '> <b>Todas las jurisdicciones (todo el estado)</b></label></div>' +
-    '<button class="btn grande" id="bv-guardar">Empezar</button>' +
+    '<button class="btn grande" id="bv-guardar">Enviar solicitud de registro</button>' +
     '<button class="btn-mini" id="bv-saltar" style="width:100%;padding:11px">Ahora no</button>' +
     '</div>';
   el.classList.add('visible');
   $('#bv-guardar').onclick = function () {
     var sel = $$('.bv-jur').filter(function (c) { return c.checked; })
       .map(function (c) { return parseInt(c.value, 10); });
-    estado.ajustes.nombreSupervisor = $('#bv-nombre').value.trim();
-    if ($('#bv-rol')) estado.ajustes.rol = $('#bv-rol').value;
-    estado.ajustes.jurs = sel;
-    estado.ajustes.verTodo = $('#bv-todas').checked || !sel.length;
-    estado.ajustes.configurado = true;
-    estado.ajustes.bienvenidaVista = true;
-    el.classList.remove('visible');
-    guardarAjustes().then(render);
+    var nombreBv = $('#bv-nombre').value.trim();
+    var rolBv = $('#bv-rol') ? $('#bv-rol').value : 'supervisor';
+    if ($('#bv-todas').checked) sel = [];
+    enviarSolicitudRegistro(nombreBv, rolBv, sel).then(function () {
+      el.classList.remove('visible'); render();
+      alert('Solicitud enviada. Queda pendiente hasta que el jefe la apruebe.');
+    }).catch(function (e) {
+      registroCuenta().rolSolicitado = rolBv; registroCuenta().jurs = sel;
+      registroCuenta().nombre = nombreBv; registroCuenta().error = e.message;
+      estado.ajustes.bienvenidaVista = true; estado.ajustes.configurado = true;
+      guardarAjustes().then(function () {
+        el.classList.remove('visible'); estado.seccion = 'ajustes'; render(); alert(e.message); });
+    });
   };
   $('#bv-saltar').onclick = function () {
     estado.ajustes.bienvenidaVista = true;
@@ -16193,7 +16424,9 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   }
   aplicarTema();
   if (tokenDriveOAuthVigente() && !cuentaGoogle().correo)
-    obtenerPerfilGoogle();
+    obtenerPerfilGoogle().then(function () { return sincronizarRegistro(); }).then(render);
+  else if (idCarpetaRegistro() && (tokenDriveOAuthVigente() || hayPuenteDrive()))
+    sincronizarRegistro().then(render);
   mostrarBloqueo(function () {
     render();
     if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
