@@ -1,8 +1,8 @@
 {
-  "versionCode": 67,
-  "versionName": "3.46",
-  "cambios": "Tamaños normales, tablas legibles y letra adecuada",
+  "versionCode": 68,
+  "versionName": "3.47",
+  "cambios": "Larvario estrena logo: larva de Aedes opción A en menú y encabezado",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "5e4be027c9c0db33cf5137be6fdb37791b7fe047ddf3b1f0ceadbfebf4590fa6",
-  "tamano": 3414199
+  "sha256": "1cd5c3254d0f9f73f3bad662aa4ac7cf631e016244efc2f5dd5c210e675d7a8f",
+  "tamano": 3426487
 }
