@@ -341,6 +341,28 @@ th{min-width:76px}
 .esqueleto-linea{height:16px;border-radius:99px;background:linear-gradient(90deg,var(--superficie2),var(--borde-suave),var(--superficie2));margin:12px 0;animation:pulsoSuave 1.1s ease infinite}
 .esqueleto-linea.corta{width:55%}
 @media(max-width:430px){main{padding-left:11px;padding-right:11px}.tarjeta,.formulario,.controles{padding:15px}th,td{padding:9px 8px}.aviso-cifra strong{font-size:38px}}
+
+/* v3.44: diseño clásico/nuevo, QR e indicador de sincronización */
+.qr-bloque{text-align:center;background:var(--superficie);border:1px solid var(--borde);border-radius:22px;padding:16px;margin:12px 0;box-shadow:var(--sombra)}
+.qr-canvas{display:block;margin:10px auto;background:#fff;border-radius:14px;max-width:100%}
+.qr-url{font-size:11.5px;overflow-wrap:anywhere}
+.indicador-sync{display:flex;gap:10px;align-items:center;background:var(--superficie);border:1px solid var(--borde);border-radius:18px;padding:12px 14px;margin:12px 0;box-shadow:var(--sombra)}
+.indicador-sync .punto-sync{width:14px;height:14px;border-radius:50%;flex:none;background:#2e7d32}
+.indicador-sync.viejo .punto-sync{background:#ef6c00}
+.indicador-sync.sin .punto-sync{background:#b71c1c}
+html[data-diseno="clasico"] body{background:var(--fondo)}
+html[data-diseno="clasico"] header{border-radius:0;padding:14px 16px 12px;background:linear-gradient(135deg,#07454d,#0e7c86)}
+html[data-diseno="clasico"] header h1{font-size:19px}
+html[data-diseno="clasico"] main{padding:14px 14px 40px}
+html[data-diseno="clasico"] .tarjeta,html[data-diseno="clasico"] .formulario,html[data-diseno="clasico"] .controles,html[data-diseno="clasico"] .analisis,html[data-diseno="clasico"] .desplegable,html[data-diseno="clasico"] .vacio{border-radius:14px;padding:14px;box-shadow:none}
+html[data-diseno="clasico"] .btn{border-radius:10px;box-shadow:none;min-height:44px}
+html[data-diseno="clasico"] .btn-mini{border-radius:8px;min-height:36px}
+html[data-diseno="clasico"] #nav{position:sticky;top:76px;left:auto;transform:none;width:auto;max-height:none;margin:0;border:0;border-bottom:1px solid var(--borde);border-radius:0;box-shadow:none;padding:9px 10px;overflow-x:auto;background:var(--superficie)}
+html[data-diseno="clasico"] #nav button{flex:0 0 auto;flex-direction:row;border:1px solid var(--borde);border-radius:999px;padding:7px 13px;font-size:14px;color:var(--texto)}
+html[data-diseno="clasico"] #nav button .nav-icono{font-size:16px}
+html[data-diseno="clasico"] #nav button.activa{background:var(--teal);color:#fff;border-color:var(--teal)}
+html[data-diseno="clasico"] .acceso-rapido,html[data-diseno="clasico"] .menu-tarjeta{border-radius:14px;box-shadow:none}
+html[data-diseno="clasico"] #aviso-flotante{bottom:auto}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -6501,6 +6523,187 @@ function crearControlEtiquetasMapa(w, h, margen) {
     return true;
   };
 }
+
+var _qrExp = [], _qrLog = [];
+(function () { var x = 1; for (var i = 0; i < 255; i++) {
+  _qrExp[i] = x; _qrLog[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (var j = 255; j < 512; j++) _qrExp[j] = _qrExp[j - 255]; })();
+function _qrMul(a, b) { return a && b ? _qrExp[_qrLog[a] + _qrLog[b]] : 0; }
+function _qrPolinomioGen(n) {
+  var p = [1];
+  for (var i = 0; i < n; i++) {
+    var q = [1, _qrExp[i]], r = new Array(p.length + 1).fill(0);
+    for (var a = 0; a < p.length; a++)
+      for (var b = 0; b < 2; b++) r[a + b] ^= _qrMul(p[a], q[b]);
+    p = r;
+  }
+  return p;
+}
+function _qrEcc(datos, n) {
+  var gen = _qrPolinomioGen(n), res = datos.concat(new Array(n).fill(0));
+  for (var i = 0; i < datos.length; i++) {
+    var coef = res[i];
+    if (coef) for (var j = 0; j < gen.length; j++)
+      res[i + j] ^= _qrMul(gen[j], coef);
+  }
+  return res.slice(datos.length);
+}
+var _QR_M = [null,
+  { total: 26, ec: 10, bloques: [[1, 16]] },
+  { total: 44, ec: 16, bloques: [[1, 28]] },
+  { total: 70, ec: 26, bloques: [[1, 44]] },
+  { total: 100, ec: 18, bloques: [[2, 32]] },
+  { total: 134, ec: 24, bloques: [[2, 43]] },
+  { total: 172, ec: 16, bloques: [[4, 27]] },
+  { total: 196, ec: 18, bloques: [[4, 31]] },
+  { total: 242, ec: 22, bloques: [[2, 38], [2, 39]] },
+  { total: 292, ec: 22, bloques: [[3, 36], [2, 37]] },
+  { total: 346, ec: 26, bloques: [[4, 43], [1, 44]] }];
+var _QR_ALINEA = [null, [], [6, 18], [6, 22], [6, 26], [6, 30],
+  [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+var _QR_RESTO = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
+var _QR_VERSION_INFO = { 7: 0x07c94, 8: 0x085bc, 9: 0x09a99, 10: 0x0a4d3 };
+function matrizQR(texto) {
+  var bytes = Array.prototype.slice.call(
+    new TextEncoder().encode(String(texto || '')));
+  var version = 0, datosCap = 0;
+  for (var v = 1; v <= 10; v++) {
+    datosCap = _QR_M[v].bloques.reduce(function (a, b) {
+      return a + b[0] * b[1]; }, 0);
+    var bitsCab = 4 + (v < 10 ? 8 : 16);
+    if (bitsCab + bytes.length * 8 <= datosCap * 8) { version = v; break; }
+  }
+  if (!version) return null;
+  var bits = [];
+  var push = function (val, n) {
+    for (var i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+  push(4, 4); push(bytes.length, version < 10 ? 8 : 16);
+  bytes.forEach(function (b) { push(b, 8); });
+  var capBits = datosCap * 8;
+  push(0, Math.min(4, capBits - bits.length));
+  while (bits.length % 8) bits.push(0);
+  var relleno = [0xec, 0x11], ri = 0;
+  while (bits.length < capBits) push(relleno[ri++ % 2], 8);
+  var datos = [];
+  for (var i = 0; i < bits.length; i += 8) {
+    var byte = 0;
+    for (var j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+    datos.push(byte);
+  }
+  var bloques = [], pos = 0;
+  _QR_M[version].bloques.forEach(function (b) {
+    for (var k = 0; k < b[0]; k++) {
+      var d = datos.slice(pos, pos + b[1]); pos += b[1];
+      bloques.push({ d: d, e: _qrEcc(d, _QR_M[version].ec) });
+    }
+  });
+  var codewords = [];
+  var maxD = Math.max.apply(null, bloques.map(function (b) { return b.d.length; }));
+  for (i = 0; i < maxD; i++) bloques.forEach(function (b) {
+    if (i < b.d.length) codewords.push(b.d[i]); });
+  for (i = 0; i < _QR_M[version].ec; i++) bloques.forEach(function (b) {
+    codewords.push(b.e[i]); });
+  var datosBits = [];
+  codewords.forEach(function (b) {
+    for (var j = 7; j >= 0; j--) datosBits.push((b >> j) & 1); });
+  for (i = 0; i < _QR_RESTO[version]; i++) datosBits.push(0);
+  var tam = 17 + version * 4;
+  var mod = [], func = [];
+  for (i = 0; i < tam; i++) {
+    mod.push(new Array(tam).fill(0)); func.push(new Array(tam).fill(false)); }
+  var poner = function (x, y, val) {
+    if (x >= 0 && x < tam && y >= 0 && y < tam) {
+      mod[y][x] = val ? 1 : 0; func[y][x] = true; } };
+  var buscador = function (x0, y0) {
+    for (var dy = -1; dy <= 7; dy++) for (var dx = -1; dx <= 7; dx++) {
+      var x = x0 + dx, y = y0 + dy;
+      if (x < 0 || x >= tam || y < 0 || y >= tam) continue;
+      var dentro = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6;
+      var borde = dentro && (dx === 0 || dx === 6 || dy === 0 || dy === 6);
+      var centro = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4;
+      poner(x, y, borde || centro);
+    }
+  };
+  buscador(0, 0); buscador(tam - 7, 0); buscador(0, tam - 7);
+  for (i = 8; i < tam - 8; i++) {
+    poner(i, 6, i % 2 === 0); poner(6, i, i % 2 === 0); }
+  _QR_ALINEA[version].forEach(function (cy) {
+    _QR_ALINEA[version].forEach(function (cx) {
+      if ((cx === 6 && cy === 6) || (cx === 6 && cy === tam - 7) ||
+          (cx === tam - 7 && cy === 6)) return;
+      for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++)
+        poner(cx + dx, cy + dy,
+          Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    });
+  });
+  poner(8, tam - 8, 1);
+  
+  var formato = 0x5412;
+  for (i = 0; i < 15; i++) {
+    var bit = (formato >> i) & 1;
+    if (i < 6) poner(8, i, bit);
+    else if (i < 8) poner(8, i + 1, bit);
+    else poner(8, tam - 15 + i, bit);
+    if (i < 8) poner(tam - 1 - i, 8, bit);
+    else if (i < 9) poner(15 - i, 8, bit);
+    else poner(15 - i - 1, 8, bit);
+  }
+  if (version >= 7) {
+    var info = _QR_VERSION_INFO[version];
+    for (i = 0; i < 18; i++) {
+      var b2 = (info >> i) & 1;
+      poner(Math.floor(i / 3), i % 3 + tam - 11, b2);
+      poner(i % 3 + tam - 11, Math.floor(i / 3), b2);
+    }
+  }
+  var idx = 0, arriba = true;
+  for (var col = tam - 1; col > 0; col -= 2) {
+    if (col === 6) col--;
+    for (var n = 0; n < tam; n++) {
+      var y = arriba ? tam - 1 - n : n;
+      for (var dc = 0; dc < 2; dc++) {
+        var x = col - dc;
+        if (func[y][x]) continue;
+        var bitD = idx < datosBits.length ? datosBits[idx++] : 0;
+        if ((x + y) % 2 === 0) bitD ^= 1;
+        mod[y][x] = bitD;
+      }
+    }
+    arriba = !arriba;
+  }
+  return mod;
+}
+function dibujarQR(canvas, texto) {
+  if (!canvas) return false;
+  var mod = matrizQR(texto);
+  if (!mod) return false;
+  var tam = mod.length, quiet = 4, lado = tam + quiet * 2;
+  var px = Math.max(180, Math.min(320, canvas.clientWidth || 240));
+  canvas.width = px; canvas.height = px;
+  canvas.style.width = px + 'px'; canvas.style.height = px + 'px';
+  var ctx = canvas.getContext('2d'), celda = px / lado;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, px, px);
+  ctx.fillStyle = '#102a30';
+  for (var y = 0; y < tam; y++) for (var x = 0; x < tam; x++)
+    if (mod[y][x]) ctx.fillRect((x + quiet) * celda, (y + quiet) * celda,
+      Math.ceil(celda), Math.ceil(celda));
+  return true;
+}
+function urlDescargaApp() {
+  return 'https://rchua16.github.io/Vectores_estatal/';
+}
+function urlRegistroQR(rol, jurs) {
+  return urlDescargaApp() + '?registro=1&rol=' +
+    encodeURIComponent(rol || 'supervisor') + '&jurs=' +
+    encodeURIComponent((jurs || []).join(','));
+}
+function bloqueQR(id, texto, titulo, detalle) {
+  return '<div class="qr-bloque"><h4>' + esc(titulo) + '</h4>' +
+    '<canvas class="qr-canvas" data-qr="' + esc(texto) + '" ' +
+    'aria-label="Código QR: ' + esc(titulo) + '"></canvas>' +
+    '<p class="t-detalle">' + esc(detalle) + '</p>' +
+    '<p class="t-detalle qr-url">' + esc(texto) + '</p></div>';
+}
 function alertasActuales(dias) {
   var hoy = new Date().toISOString().slice(0, 10);
   return C.alertasCaducidad((estado.datos.nebulizacion || {}).lotes,
@@ -6545,6 +6748,8 @@ function aplicarTema() {
   var oscuro = tema === 'oscuro' || (tema === 'sistema' && window.matchMedia &&
     window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-tema', oscuro ? 'oscuro' : 'claro');
+  document.documentElement.setAttribute('data-diseno',
+    estado.ajustes.diseno === 'clasico' ? 'clasico' : 'nuevo');
   var btn = $('#btn-tema');
   if (btn) btn.textContent = oscuro ? '☀ Claro' : '☾ Oscuro';
 }
@@ -10026,7 +10231,9 @@ function pintarPresentacion() {
     '<button class="btn-mini" id="pres-descargar">' +
     '⬇ Descargar gráfica HQ</button></div>' +
     '<p class="pres-nota">Solo cifras agregadas: sin folios ni datos ' +
-    'personales.</p>';
+    'personales.</p>' +
+    bloqueQR('qr-pres', urlDescargaApp(), 'QR para descargar la app',
+      'Escanea para abrir Vectores Estatal.');
   el.classList.add('visible');
   document.body.classList.add('presentando');
   function mover(paso) {
@@ -10057,6 +10264,7 @@ function pintarPresentacion() {
     descargarImagenHQ('g-presentacion',
       'Casos por semana · ' + d.titulo);
   };
+  $$('[data-qr]', el).forEach(function (cv) { dibujarQR(cv, cv.dataset.qr); });
   setTimeout(function () {
     barras($('#g-presentacion'),
       d.serie.map(function (x) { return 'S' + x.sem; }),
@@ -10684,6 +10892,64 @@ function antiguedadDatos() {
   fechas.sort();
   return fechas.length ? fechas[fechas.length - 1] : null;
 }
+
+function bloqueIndicadorSync() {
+  var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
+  var lote = estado.ajustes.sinaveUltimaDescarga || '';
+  var edad = null;
+  if (ultima) edad = Math.max(0,
+    (Date.now() - new Date(ultima).getTime()) / 3600000);
+  var clase = !ultima ? 'sin' : (edad > 30 ? 'viejo' : '');
+  var textoEdad = !ultima ? 'sin sincronizar todavía'
+    : edad < 1 ? 'hace menos de 1 hora'
+    : edad < 48 ? 'hace ' + fmt(edad, 0) + ' h'
+    : 'hace ' + fmt(edad / 24, 1) + ' días';
+  return '<div class="indicador-sync ' + clase + '">' +
+    '<span class="punto-sync"></span><div><b>Sincronización: ' +
+    esc(textoEdad) + '</b><div class="t-detalle">' +
+    (navigator.onLine === false ? 'Sin internet ahora · ' : 'Con conexión · ') +
+    (ultima ? 'Última: ' + esc(ultima.slice(0, 16).replace('T', ' ')) : 'Importa o sincroniza en Importar') +
+    (lote ? ' · Lote SINAVE ' + esc(lote) : '') + '</div></div></div>';
+}
+function descargarTextoArchivo(texto, nombre, tipo) {
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    alert(window.TableroNative.guardarArchivo(
+      btoa(unescape(encodeURIComponent(texto))), nombre, tipo));
+    return;
+  }
+  var blob = new Blob([texto], { type: tipo });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+function exportarRespaldoConfiguracion() {
+  var copia = JSON.parse(JSON.stringify(estado.ajustes));
+  delete copia.pinHash; delete copia.pinSal; delete copia.llaveIA;
+  delete copia.driveOAuthToken;
+  var respaldo = { app: 'Vectores Estatal', tipo: 'configuracion',
+    version: VERSION_APP, fecha: new Date().toISOString(), ajustes: copia };
+  descargarTextoArchivo(JSON.stringify(respaldo, null, 2),
+    'vectores-configuracion.json', 'application/json');
+}
+function importarRespaldoConfiguracion(archivo) {
+  if (!archivo) return;
+  archivo.text().then(function (txt) {
+    var datos = JSON.parse(txt);
+    var ajustes = datos.ajustes || datos;
+    if (!ajustes || typeof ajustes !== 'object')
+      throw new Error('Archivo no válido.');
+    delete ajustes.pinHash; delete ajustes.pinSal;
+    delete ajustes.llaveIA; delete ajustes.driveOAuthToken;
+    estado.ajustes = Object.assign(estado.ajustes, ajustes);
+    recuperarAccesoExistente();
+    return guardarAjustes();
+  }).then(function () {
+    alert('Configuración importada.'); render();
+  }).catch(function (e) {
+    alert('No se pudo importar: ' + e.message);
+  });
+}
 function bloqueSinInternet() {
   var enLinea = navigator.onLine !== false;
   var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
@@ -10815,7 +11081,7 @@ function secInicio() {
     .filter(function (r) { return /pendiente/i.test(r.resultado); }).length;
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(90);
-  var html = '<h2>Inicio</h2>' + bloqueRegistro() + bloqueSinInternet() + bloqueVistazo() +
+  var html = '<h2>Inicio</h2>' + bloqueRegistro() + bloqueIndicadorSync() + bloqueSinInternet() + bloqueVistazo() +
     bloqueAccesosRapidos() + bloqueComparativa() + bloqueResumenSemanal() +
     bloqueComparativaAnioAnterior() + bloqueRutaDia() +
     '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
@@ -15704,7 +15970,24 @@ function secAjustes() {
           ((a.tema || 'sistema') === o[0] ? ' class="activa"' : '') +
           '>' + o[1] + '</button>'; }).join('') + '</div>' +
     '<p class="t-detalle">Diseño claro moderno, con opción oscura para ' +
-    'campo y noche. Se recuerda en este teléfono.</p></div>' +
+    'campo y noche. Se recuerda en este teléfono.</p>' +
+    '<h4>Diseño de la app</h4><div class="segmentado" id="segmento-diseno">' +
+    [['nuevo', 'Nuevo'], ['clasico', 'Clásico']].map(function (o) {
+      return '<button type="button" data-diseno="' + o[0] + '"' +
+        (((a.diseno || 'nuevo') === o[0]) ? ' class="activa"' : '') +
+        '>' + o[1] + '</button>'; }).join('') + '</div>' +
+    '<p class="t-detalle">Clásico regresa la vista anterior sin perder ' +
+    'ninguna mejora ni función.</p></div>' +
+    '<h3>Compartir y respaldo</h3><div class="formulario">' +
+    bloqueQR('qr-descarga', urlDescargaApp(), 'QR para descargar la app',
+      'Escanea para abrir Vectores Estatal e instalarla/agregarla.') +
+    bloqueQR('qr-registro', urlRegistroQR(registroCuenta().rolSolicitado,
+      estado.ajustes.jurs), 'QR de registro con rol y jurisdicción',
+      'Al escanearlo se precargan el rol y las jurisdicciones; la aprobación sigue siendo solo de Ruben.') +
+    '<button class="btn" id="exportar-config">Exportar respaldo de configuración</button>' +
+    '<label>Importar respaldo de configuración' +
+    '<input id="importar-config" type="file" accept="application/json,.json"></label>' +
+    '<p class="t-detalle">El respaldo no incluye PIN, llave IA ni tokens.</p></div>' +
     '<h3>Seguridad de entrada</h3><div class="formulario">' +
     '<p class="t-detalle">' + (a.pinHash
       ? 'PIN de entrada activado.'
@@ -16202,6 +16485,18 @@ function enlazar() {
   $$('[data-rechazar-registro]').forEach(function (b) {
     b.onclick = function () { decidirRegistro(b.dataset.rechazarRegistro, 'rechazado')
       .then(render).catch(function (e) { alert(e.message); }); }; });
+  $$('[data-qr]').forEach(function (cv) { dibujarQR(cv, cv.dataset.qr); });
+  $$('#segmento-diseno button').forEach(function (b) {
+    b.onclick = function () {
+      estado.ajustes.diseno = b.dataset.diseno;
+      aplicarTema(); guardarAjustes(); render();
+    };
+  });
+  var btnExpCfg = $('#exportar-config');
+  if (btnExpCfg) btnExpCfg.onclick = exportarRespaldoConfiguracion;
+  var inpImpCfg = $('#importar-config');
+  if (inpImpCfg) inpImpCfg.onchange = function () {
+    importarRespaldoConfiguracion(inpImpCfg.files[0]); };
   $$('#segmento-tema button').forEach(function (b) {
     b.onclick = function () {
       estado.ajustes.tema = b.dataset.tema;
@@ -16686,12 +16981,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.43';
+var VERSION_APP = '3.44';
 var NOVEDADES_APP = [
-  'Ningún texto queda fuera de tarjetas, botones o leyendas; la animación de casos ya no empalma números de sector.',
-  'Los avisos de casos y novedades aparecen centrados en la pantalla.',
-  'Guía breve de primera vez en 4 pasos y secciones que cargan por partes para no colgarse.',
-  'El mensaje de usuario aprobado y tu rol solo sale una vez.'];
+  'Interruptor Diseño nuevo/clásico en Ajustes: puedes volver a la vista clásica sin perder mejoras.',
+  'QR para descargar la app y QR de registro con rol y jurisdicción.',
+  'Respaldo de configuración exportable/importable e indicador de sincronización y antigüedad en Inicio.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -16896,6 +17190,20 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   guardarDatos().catch(function () {  });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
   procesarRetornoOAuth();
+  try {
+    var paramsQR = new URLSearchParams(location.search || '');
+    if (paramsQR.get('registro') === '1') {
+      var rolQR = paramsQR.get('rol');
+      if (['jefe', 'supervisor', 'tecnico'].indexOf(rolQR) >= 0)
+        registroCuenta().rolSolicitado = rolQR;
+      var jursQR = (paramsQR.get('jurs') || '').split(',')
+        .map(Number).filter(function (j) { return j >= 1 && j <= 8; });
+      if (jursQR.length) {
+        estado.ajustes.jurs = jursQR; estado.ajustes.verTodo = false;
+      }
+      estado.ajustes.bienvenidaVista = false;
+    }
+  } catch (e) {}
   if (recuperarAccesoExistente()) guardarAjustes();
   if (vals[2]) estado.existencias = vals[2];
   if (vals[3]) estado.clima = vals[3];
