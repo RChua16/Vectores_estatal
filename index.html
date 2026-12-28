@@ -231,6 +231,69 @@ body.presentando{overflow:hidden}
 .pres-grafica{display:block;width:100%;max-width:1100px;height:38vh;min-height:240px;margin:0 auto;background:#fff;border-radius:16px}
 .pres-acciones{display:flex;gap:12px;flex-wrap:wrap;max-width:1100px;margin:18px auto 0}
 .pres-nota{max-width:1100px;margin:14px auto 0;color:#9fc6cb;font-size:14px}
+
+/* v3.40: rediseño v3 aprobado — amigable, interactivo, sin quitar funciones */
+:root{--fondo:#f3f7f6;--superficie:#fff;--superficie2:#e8f1f0;--borde:#d8e5e3;--borde-suave:#e8efee;--sombra:0 10px 28px rgba(7,69,77,.09);--radio:22px}
+html[data-tema="oscuro"]{--fondo:#0a1518;--superficie:#132429;--superficie2:#1b3238;--borde:#2b454d;--borde-suave:#21383f;--sombra:0 12px 30px rgba(0,0,0,.38)}
+body{background:linear-gradient(180deg,color-mix(in srgb,var(--superficie2) 55%,var(--fondo)),var(--fondo) 280px)}
+header{padding:20px 18px 18px;overflow:hidden;border-radius:0 0 26px 26px;background:radial-gradient(circle at 88% -30%,rgba(255,255,255,.20) 0 110px,transparent 111px),radial-gradient(circle at -10% 130%,rgba(255,255,255,.13) 0 90px,transparent 91px),linear-gradient(135deg,#063f47,#0e7c86)}
+header h1{font-size:clamp(22px,6vw,30px);line-height:1.12;white-space:normal}
+#saludo-encabezado{font-size:14px;margin-top:4px;white-space:normal}
+#subtitulo{font-size:12.5px;opacity:.82}
+.perfil-avatar{width:48px;height:48px;background:rgba(255,255,255,.16)}
+.btn-tema{padding:9px 13px;background:rgba(255,255,255,.14);backdrop-filter:blur(8px)}
+main{padding:16px 14px 122px}
+h2{font-size:25px;margin:2px 2px 6px}
+h3{font-size:18px;margin:24px 2px 10px}
+.tarjeta,.formulario,.controles,.analisis,.desplegable,.vacio{border-radius:var(--radio);padding:17px;box-shadow:var(--sombra)}
+.tarjeta{border-color:color-mix(in srgb,var(--borde) 75%,transparent)}
+.t-titulo{font-weight:700;letter-spacing:.06em}
+.t-valor{font-size:30px}
+.tabla-wrap{border-radius:20px;box-shadow:var(--sombra)}
+th,td{padding:10px 11px}
+.grafica,.grafica-alta,#mapa,.mapa-acciones{border-radius:20px}
+.btn{border-radius:16px;padding:13px 19px;font-weight:750;min-height:50px;box-shadow:0 7px 18px rgba(14,124,134,.22)}
+.btn.grande{border-radius:18px;padding:16px}
+.btn-mini{border-radius:999px;padding:9px 14px;min-height:42px;font-weight:650;color:var(--teal-osc)}
+.chip{min-height:42px;padding:9px 15px;font-weight:650}
+input,select,textarea{border-radius:14px!important;min-height:46px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid color-mix(in srgb,var(--teal) 55%,white);outline-offset:2px}
+#barra-anio{position:static;max-width:872px;margin:12px auto 0;background:var(--superficie);border:1px solid var(--borde);border-radius:18px;box-shadow:var(--sombra);padding:10px 14px;flex-wrap:wrap}
+#barra-anio select{border-radius:12px;background:var(--superficie2);color:var(--texto);font-weight:700}
+#nav{position:fixed;left:50%;right:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(680px,calc(100% - 20px));z-index:70;display:flex;gap:4px;overflow:visible;padding:8px;background:color-mix(in srgb,var(--superficie) 92%,transparent);border:1px solid var(--borde);border-radius:27px;box-shadow:0 18px 44px rgba(7,50,58,.24);backdrop-filter:blur(16px)}
+#nav button{flex:1;min-width:0;border:0;background:transparent;border-radius:20px;padding:7px 3px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;font-weight:650;color:var(--gris)}
+#nav button .nav-icono{font-size:23px;line-height:1.15;filter:saturate(1.05)}
+#nav button.activa{background:var(--superficie2);color:var(--teal-osc);animation:none}
+#nav button:active{transform:scale(.94)}
+body.campo #nav button{padding:9px 3px;font-size:13px}
+body.campo main{padding-bottom:132px}
+#aviso-flotante{bottom:calc(104px + env(safe-area-inset-bottom))}
+.accesos-rapidos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.acceso-rapido{border:1px solid var(--borde);background:var(--superficie);color:var(--texto);border-radius:21px;padding:13px 6px 11px;box-shadow:var(--sombra);display:flex;flex-direction:column;align-items:center;gap:7px;font-weight:800;font-size:13px;min-height:96px}
+.acceso-rapido .icono-seccion{width:52px;height:52px}
+.acceso-rapido:active{transform:scale(.96)}
+.icono-seccion{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:18px;font-size:30px;flex:none}
+#menu-secciones{position:fixed;inset:0;z-index:75;background:rgba(5,35,41,.52);display:none;align-items:flex-end;justify-content:center}
+#menu-secciones.visible{display:flex}
+.menu-hoja{background:var(--fondo);width:100%;max-width:760px;max-height:92vh;overflow-y:auto;border-radius:28px 28px 0 0;padding:20px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -18px 50px rgba(0,0,0,.28);animation:aparecer .3s ease both}
+.menu-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.menu-cab h2{margin:0}.menu-cab p{margin:4px 2px 0;color:var(--gris)}
+.menu-cerrar{width:44px;height:44px;border-radius:50%;border:1px solid var(--borde);background:var(--superficie);color:var(--texto);font-size:24px;flex:none}
+.menu-filtros{display:flex;gap:8px;overflow-x:auto;padding:16px 0 12px;scrollbar-width:none}
+.menu-filtros .chip{flex:none}
+.menu-rejilla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.menu-tarjeta{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--borde);background:var(--superficie);color:var(--texto);border-radius:22px;padding:14px;min-height:92px;box-shadow:var(--sombra)}
+.menu-tarjeta:active{transform:scale(.97)}
+.menu-tarjeta.activa{border:2px solid var(--teal);background:var(--superficie2)}
+.menu-tarjeta b{display:block;font-size:16px;line-height:1.18;overflow-wrap:anywhere}
+.menu-tarjeta small{display:block;color:var(--gris);font-size:13px;line-height:1.3;margin-top:4px}
+.consulta-sugeridas .chip{background:var(--superficie);box-shadow:0 4px 14px rgba(7,69,77,.07)}
+.consulta-pregunta-usuario{border-radius:20px 20px 6px 20px;padding:12px 16px}
+.consulta-respuesta-texto{border-radius:6px 20px 20px 20px;background:var(--superficie);box-shadow:var(--sombra)}
+.segmentado{border-radius:18px;padding:5px}.segmentado button{border-radius:14px;min-height:46px}
+#bienvenida .hoja{border-radius:28px 28px 0 0}
+@media(max-width:430px){.menu-rejilla{grid-template-columns:1fr 1fr}.menu-tarjeta{flex-direction:column;align-items:flex-start;min-height:132px}.accesos-rapidos{gap:8px}.acceso-rapido{font-size:12px}.icono-seccion{width:50px;height:50px}}
+@media(max-width:340px){.menu-rejilla{grid-template-columns:1fr}.accesos-rapidos{grid-template-columns:repeat(2,1fr)}}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -250,8 +313,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
 </script>
 </head>
 <body>
-<header><div class="encabezado-fila"><div class="perfil-avatar" id="perfil-avatar">VE</div><div class="encabezado-texto"><h1>Vectores Estatal</h1><div id="saludo-encabezado">Bienvenido</div><div id="subtitulo">Cargando…</div></div><button class="btn-tema" id="btn-tema" type="button">Tema</button></div></header>
-<nav id="nav"></nav>
+<header><div class="encabezado-fila"><div class="perfil-avatar" id="perfil-avatar">VE</div><div class="encabezado-texto"><h1 id="titulo-app">Vectores Estatal</h1><div id="saludo-encabezado">Bienvenido</div><div id="subtitulo">Cargando…</div></div><button class="btn-tema" id="btn-tema" type="button">Tema</button></div></header>
+<nav id="nav" aria-label="Navegación principal"></nav>
+<div id="menu-secciones" role="dialog" aria-modal="true" aria-label="Todas las secciones"></div>
 <div id="barra-anio"></div>
 <main id="contenido"></main>
 <div id="cargando"><div class="caja"><div id="cargando-texto">Cargando…</div><div class="cargando-pista"><div id="cargando-barra"></div></div></div></div>
@@ -6402,9 +6466,11 @@ function aplicarTema() {
 function actualizarEncabezado() {
   aplicarTema();
   var nombre = nombrePerfil();
+  var titulo = $('#titulo-app');
+  if (titulo) titulo.textContent = saludoHora() +
+    (nombre ? ', ' + nombre.split(/\s+/)[0] : '');
   var saludo = $('#saludo-encabezado');
-  if (saludo) saludo.textContent = saludoHora() +
-    (nombre ? ', ' + nombre : '') +
+  if (saludo) saludo.textContent = 'Vectores Estatal · ' + etiquetaRol() +
     (estado.ajustes.jurs.length
       ? ' · Jurisdicciones ' + estado.ajustes.jurs.join(' y ')
       : ' · Todo el estado');
@@ -10530,6 +10596,43 @@ function bloqueImpactoHotspot() {
       'PHMR antes', 'PHMR +1 sem', 'PHMR +2 sem', 'Cambio'], filas);
 }
 
+
+
+var INFO_SECCIONES = {
+  inicio: ['🏠', 'Tu resumen del día', 'campo', '#e0f2f1'],
+  casos: ['🔥', 'Zonas calientes e Impacto Hotspot', 'analisis', '#ffe0d6'],
+  phmr: ['🦟', 'Ovitrampas y huevecillos', 'campo', '#dff3e4'],
+  sinave: ['📋', 'Casos del día', 'campo', '#fff0cf'],
+  nebulizacion: ['💨', 'Cobertura y operativos', 'campo', '#dcecff'],
+  rociado: ['🏠', 'RC y RI por folio', 'campo', '#ffe1ec'],
+  larvario: ['💧', 'Manzanas y control', 'campo', '#e7defc'],
+  entomologia: ['🔬', 'Encuesta y verificación', 'analisis', '#dff3e4'],
+  entomovirologia: ['🧬', 'Colectas y laboratorio', 'analisis', '#fff0cf'],
+  indicadores: ['📊', 'Metas, mapas y reporte', 'analisis', '#dcecff'],
+  insumos: ['🧪', 'Existencias y caducidades', 'gestion', '#ffe0d6'],
+  consulta: ['🤖', 'Pregunta en palabras simples', 'analisis', '#e0f2f1'],
+  importar: ['📥', 'Bases y sincronización', 'gestion', '#e7defc'],
+  ajustes: ['⚙️', 'Cuenta, rol y avisos', 'gestion', '#e3ecec']
+};
+function infoSeccion(id) {
+  return INFO_SECCIONES[id] || ['📍', 'Abrir sección', 'gestion', '#e8f1f0'];
+}
+function bloqueAccesosRapidos() {
+  var permitidas = seccionesPorRol().map(function (x) { return x[0]; });
+  var ids = ['casos', 'phmr', 'nebulizacion', 'consulta'].filter(function (id) {
+    return permitidas.indexOf(id) >= 0;
+  });
+  if (!ids.length) return '';
+  var nombres = { casos: 'Hotspots', phmr: 'PHMR',
+    nebulizacion: 'Nebulizar', consulta: 'Consulta IA' };
+  return '<div class="accesos-rapidos" aria-label="Accesos rápidos">' +
+    ids.map(function (id) {
+      var info = infoSeccion(id);
+      return '<button type="button" class="acceso-rapido" data-ir="' + id + '">' +
+        '<span class="icono-seccion" style="background:' + info[3] + '">' +
+        info[0] + '</span><span>' + nombres[id] + '</span></button>';
+    }).join('') + '</div>';
+}
 function secInicio() {
   if (!registroAprobado()) return '<h2>Inicio</h2>' + bloqueRegistro() + bloqueSinInternet();
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
@@ -10545,7 +10648,7 @@ function secInicio() {
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(90);
   var html = '<h2>Inicio</h2>' + bloqueRegistro() + bloqueSinInternet() + bloqueVistazo() +
-    bloqueComparativa() + bloqueResumenSemanal() +
+    bloqueAccesosRapidos() + bloqueComparativa() + bloqueResumenSemanal() +
     bloqueComparativaAnioAnterior() + bloqueRutaDia() +
     '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
     tarjeta('Casos del año', fmt(dengue.length), 'Semana ' + (sem || '—') + ': ' + fmt(casosSem) + ' casos') +
@@ -15587,15 +15690,95 @@ function restaurarPosicion(pos) {
   }
   return destinoY;
 }
+
+var _menuSeccionesAbierto = false;
+var _menuSeccionesFiltro = 'todo';
+function htmlMenuSecciones() {
+  var filtros = [['todo', 'Todo'], ['campo', 'Campo'],
+    ['analisis', 'Análisis'], ['gestion', 'Gestión']];
+  var lista = seccionesPorRol().filter(function (sec) {
+    return _menuSeccionesFiltro === 'todo' ||
+      infoSeccion(sec[0])[2] === _menuSeccionesFiltro;
+  });
+  return '<div class="menu-hoja"><div class="menu-cab"><div>' +
+    '<h2>Secciones</h2><p>Todo Vectores Estatal en un toque</p></div>' +
+    '<button type="button" class="menu-cerrar" id="menu-cerrar" ' +
+    'aria-label="Cerrar secciones">×</button></div>' +
+    '<div class="menu-filtros">' + filtros.map(function (f) {
+      return '<button type="button" class="chip' +
+        (_menuSeccionesFiltro === f[0] ? ' activa' : '') +
+        '" data-menu-filtro="' + f[0] + '">' + f[1] + '</button>';
+    }).join('') + '</div><div class="menu-rejilla">' +
+    lista.map(function (sec) {
+      var info = infoSeccion(sec[0]);
+      return '<button type="button" class="menu-tarjeta' +
+        (estado.seccion === sec[0] ? ' activa' : '') +
+        '" data-menu-seccion="' + sec[0] + '">' +
+        '<span class="icono-seccion" style="background:' + info[3] + '">' +
+        info[0] + '</span><span><b>' + esc(sec[1]) + '</b><small>' +
+        esc(info[1]) + '</small></span></button>';
+    }).join('') + '</div></div>';
+}
+function pintarMenuSecciones() {
+  var menu = $('#menu-secciones');
+  if (!menu) return;
+  menu.innerHTML = htmlMenuSecciones();
+  menu.classList.toggle('visible', _menuSeccionesAbierto);
+  var cerrar = $('#menu-cerrar');
+  if (cerrar) cerrar.onclick = function () {
+    _menuSeccionesAbierto = false; pintarMenuSecciones();
+  };
+  menu.onclick = function (e) {
+    if (e.target === menu) {
+      _menuSeccionesAbierto = false; pintarMenuSecciones();
+    }
+  };
+  $$('[data-menu-filtro]', menu).forEach(function (b) {
+    b.onclick = function () {
+      _menuSeccionesFiltro = b.dataset.menuFiltro; pintarMenuSecciones();
+    };
+  });
+  $$('[data-menu-seccion]', menu).forEach(function (b) {
+    b.onclick = function () {
+      _menuSeccionesAbierto = false;
+      estado.seccion = b.dataset.menuSeccion;
+      render();
+    };
+  });
+}
+function htmlNavInferior() {
+  var permitidas = seccionesPorRol().map(function (x) { return x[0]; });
+  var principales = ['inicio'];
+  principales.push(permitidas.indexOf('sinave') >= 0 ? 'sinave' : 'importar');
+  principales.push('__menu');
+  principales.push(permitidas.indexOf('consulta') >= 0 ? 'consulta' :
+    (permitidas.indexOf('insumos') >= 0 ? 'insumos' : 'importar'));
+  principales.push('ajustes');
+  var etiquetas = { inicio: 'Inicio', sinave: 'SINAVE',
+    importar: 'Importar', consulta: 'Consulta', insumos: 'Insumos',
+    ajustes: 'Ajustes' };
+  return principales.map(function (id) {
+    if (id === '__menu') {
+      var activaMenu = principales.indexOf(estado.seccion) < 0;
+      return '<button type="button" data-menu-secciones="1"' +
+        (activaMenu ? ' class="activa"' : '') +
+        ' aria-label="Ver todas las secciones">' +
+        '<span class="nav-icono">🗺️</span><span>Secciones</span></button>';
+    }
+    var info = infoSeccion(id);
+    return '<button type="button" data-seccion="' + id + '"' +
+      (estado.seccion === id ? ' class="activa"' : '') + '>' +
+      '<span class="nav-icono">' + info[0] + '</span><span>' +
+      etiquetas[id] + '</span></button>';
+  }).join('');
+}
 function render() {
   var seq = ++_renderSeq;
   var conservar = _seccionRenderizada === estado.seccion;
   var pos = conservar ? capturarPosicion() : null;
   var nav = $('#nav');
-  nav.innerHTML = seccionesPorRol().map(function (s) {
-    return '<button data-seccion="' + s[0] + '"' +
-      (estado.seccion === s[0] ? ' class="activa"' : '') + '>' + s[1] + '</button>';
-  }).join('');
+  nav.innerHTML = htmlNavInferior();
+  pintarMenuSecciones();
   actualizarEncabezado();
   var anios = aniosDisponibles();
   var barra = $('#barra-anio');
@@ -15650,9 +15833,13 @@ function render() {
   });
 }
 function enlazarNav() {
-  $$('#nav button').forEach(function (b) {
+  $$('#nav button[data-seccion]').forEach(function (b) {
     b.onclick = function () { estado.seccion = b.dataset.seccion; render(); };
   });
+  var btnMenu = $('#nav button[data-menu-secciones]');
+  if (btnMenu) btnMenu.onclick = function () {
+    _menuSeccionesAbierto = true; pintarMenuSecciones();
+  };
   var selAnio = $('#sel-anio');
   if (selAnio) selAnio.onchange = function () {
     estado.ajustes.anio = parseInt(selAnio.value, 10);
@@ -16293,9 +16480,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.39';
+var VERSION_APP = '3.40';
 var NOVEDADES_APP = [
-  'Solo la cuenta de trabajo de Ruben aprueba accesos: ningún jefe, supervisor o editor puede aprobar; decisiones de otras cuentas se ignoran.'];
+  'Nuevo diseño amigable v3: tarjetas grandes, accesos con iconos y navegación inferior flotante.',
+  'Menú de Secciones en mosaico (Campo, Análisis y Gestión) con todas las funciones de siempre.',
+  'Botones más grandes e interactivos en claro y oscuro, sin quitar ninguna sección, dato ni ajuste.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
