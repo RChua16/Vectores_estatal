@@ -161,6 +161,7 @@ body.campo header h1{font-size:23px}
 body.campo #nav button{padding:14px 20px;font-size:17px}
 body.campo .btn,body.campo .btn-mini{padding:16px 22px;font-size:18px;border-radius:14px}
 body.campo .controles{font-size:17px;gap:14px}
+body.letra-grande label>input[type=checkbox],body.letra-grande label>input[type=radio]{flex-basis:24px!important;width:24px!important;height:24px!important}
 body.campo .controles input[type=checkbox]{width:28px;height:28px}
 body.campo #mapa{height:78vh}
 body.campo .t-valor{font-size:34px}
@@ -373,6 +374,47 @@ html.alto-contraste{--texto:#000;--gris:#263238;--borde:#546e7a;--superficie:#ff
 html[data-tema="oscuro"].alto-contraste{--texto:#fff;--gris:#e0f2f1;--borde:#b0bec5;--superficie:#000;--superficie2:#102a30;--teal:#4dd0e1;--teal-osc:#b2ebf2}
 html.alto-contraste .tarjeta,html.alto-contraste .formulario,html.alto-contraste .controles{border-width:2px}
 .tabla-acciones{display:flex;justify-content:flex-end;margin:6px 0}
+
+/* v3.46: tamaños normales y tablas legibles (corrección capturas Ruben).
+   La regla general input{width:100%} estiraba checkboxes; y
+   .controles .btn{flex:1 1 160px} en columna hacía botones altísimos. */
+body{font-size:15px;line-height:1.45}
+h2{font-size:21px}h3{font-size:16.5px;margin:20px 2px 8px}h4{font-size:14.5px}
+.tarjeta,.formulario,.controles,.analisis,.desplegable,.vacio{padding:14px}
+.controles{gap:10px;font-size:14px}
+input,select,textarea{font-size:14.5px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{min-height:44px}
+input[type=checkbox],input[type=radio]{width:20px!important;height:20px!important;min-height:0!important;flex:0 0 20px;margin:0;accent-color:var(--teal);vertical-align:middle}
+label:has(>input[type=checkbox]),label:has(>input[type=radio]){display:flex;align-items:center;gap:9px;flex-wrap:nowrap;line-height:1.35;min-height:34px;cursor:pointer}
+.controles label:has(>input[type=checkbox]),.controles label:has(>input[type=radio]),.formulario label:has(>input[type=checkbox]),.formulario label:has(>input[type=radio]),#bienvenida .jur-lista label{flex-direction:row}
+.interruptor{align-items:center;font-size:14.5px}
+.interruptor input{width:20px;height:20px}
+.btn{min-height:44px;padding:10px 16px;font-size:14.5px;border-radius:13px}
+.btn.grande{min-height:50px;padding:13px 16px;font-size:15.5px;margin:12px 0}
+.btn-mini{min-height:38px;padding:7px 12px;font-size:13.5px}
+.chip{min-height:38px;padding:7px 13px;font-size:13.5px}
+.controles .btn,.controles .btn-mini{flex:0 0 auto;align-self:stretch;height:auto}
+.controles .fila-botones,.fila-botones{display:flex;flex-wrap:wrap;gap:8px}
+.controles .fila-botones .btn,.controles .fila-botones .btn-mini{flex:1 1 140px}
+.segmentado button{min-height:42px;padding:8px 6px;font-size:14px}
+.acceso-rapido{min-height:86px}.menu-tarjeta{min-height:84px}
+.tabla-wrap{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin}
+table{width:max-content;min-width:100%;max-width:none;font-size:13.5px;line-height:1.4}
+th,td{padding:8px 10px;white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:none;min-width:84px;max-width:260px;vertical-align:top}
+th{font-size:12.5px;line-height:1.3}
+td:first-child,th:first-child{min-width:96px}
+.tabla-wrap table td:only-child,.tabla-wrap table th:only-child{max-width:none}
+.controles label>input[type=checkbox],.controles label>input[type=radio],.formulario label>input[type=checkbox],.formulario label>input[type=radio]{flex:0 0 20px!important;width:20px!important;height:20px!important}
+body.letra-grande{font-size:17px}
+body.letra-grande table{font-size:15px}
+body.letra-grande .controles{font-size:15.5px}
+body.letra-grande input[type=checkbox],body.letra-grande input[type=radio]{width:24px!important;height:24px!important;flex-basis:24px}
+body.letra-grande .btn,body.letra-grande .btn-mini,body.letra-grande .chip{min-height:48px;font-size:15.5px}
+body.letra-grande h2{font-size:25px}body.letra-grande h3{font-size:19px}
+body.letra-grande label>input[type=checkbox],body.letra-grande label>input[type=radio]{flex-basis:24px!important;width:24px!important;height:24px!important}
+body.campo .controles input[type=checkbox],body.campo .controles input[type=radio]{width:24px!important;height:24px!important;flex-basis:24px}
+body.campo .btn,body.campo .btn-mini{padding:12px 18px;font-size:16px}
+@media(max-width:430px){main{padding-left:10px;padding-right:10px}.tarjeta,.formulario,.controles{padding:13px}th,td{padding:8px 9px;min-width:80px;max-width:220px}.menu-tarjeta{min-height:118px}}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -17094,11 +17136,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.45';
+var VERSION_APP = '3.46';
 var NOVEDADES_APP = [
-  'Letra grande, alto contraste y modo oscuro automático por horario.',
-  'Cada tabla filtrada se puede descargar para Excel.',
-  'Consulta por voz con el micrófono y reporte de error en un toque desde Ajustes.'];
+  'Opciones y botones con tamaño normal, alineados y fáciles de tocar.',
+  'Tablas legibles sin palabras cortadas, con desplazamiento lateral cuando hace falta.',
+  'Letra adecuada en todas las secciones, en claro, oscuro y letra grande.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
