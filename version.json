@@ -1,8 +1,8 @@
 {
-  "versionCode": 63,
-  "versionName": "3.42",
-  "cambios": "Corrección urgente de acceso y recuperación de registro",
+  "versionCode": 64,
+  "versionName": "3.43",
+  "cambios": "Textos dentro de cuadros, animación sin empalmes, avisos centrados, guía de primera vez y carga por partes",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "5fffa7d5323bf5c77da189b0bbcbb4ab57ebb89f5b6810f27aec0fb216d76c47",
-  "tamano": 3406007
+  "sha256": "8ff29e3928fa11c15857f61af51b62cf9aa0b055364e79d3d1eca8f62f66739a",
+  "tamano": 3410103
 }
