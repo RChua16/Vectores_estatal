@@ -1,8 +1,8 @@
 {
-  "versionCode": 53,
-  "versionName": "3.32",
-  "cambios": "Historial de cambios de bases al sincronizar y ruta de campo por cercanía solo al pedirla",
+  "versionCode": 54,
+  "versionName": "3.33",
+  "cambios": "Auditoría de calidad de datos por base y comparativa con el año anterior en la misma semana",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "ccfff899369d42a2447193e8a4fabaac86c816b480b67c468cadc941c0031a80",
+  "sha256": "0c406ac4a5f70c01ae350bf333249d6823cee51b5abc0d13ccfbea9b118966be",
   "tamano": 3389623
 }
