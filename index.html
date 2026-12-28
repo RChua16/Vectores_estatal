@@ -13479,16 +13479,9 @@ function preguntarIAEnLinea(pregunta) {
       return texto;
     });
 }
+var _consultaPesadaSeq = 0;
 function secConsulta() {
-  var jurs = jursActivas();
   if (!hayDatos()) return vacio();
-  var semOvi = datasetAnio('ovitrampas').maxSemana;
-  var colonias = C.coloniasRecomendadas(regs('dengue'), regs('ovitrampas'),
-    semOvi, jurs, POLIGONOS);
-  var pend = pendActual(jurs);
-  var alertas = alertasActuales(90);
-  var manzanasCalientes = semOvi
-    ? C.phmrPorManzana(regs('ovitrampas'), semOvi, jurs, POLIGONOS).slice(0, 15) : [];
   var conLlave = !!(estado.ajustes.llaveIA || '').trim();
   var sugeridas = ['¿Qué pendientes de rociado hay?',
     '¿Cómo van los casos de hoy?', '¿Cómo está el PHMR?',
@@ -13496,7 +13489,10 @@ function secConsulta() {
     '¿Cómo va la cobertura de nebulización?',
     '¿Qué colonia atender primero?',
     'Compara Guadalupe contra Montemorelos'];
-  var html = '<h2>Consulta IA</h2>' +
+  
+  var seq = ++_consultaPesadaSeq;
+  setTimeout(function () { llenarConsultaPesada(seq); }, 30);
+  return '<h2>Consulta IA</h2>' +
     '<p class="t-detalle">Pregunta y te respondo en texto, como una ' +
     'conversación, con las cifras de tus bases. Responde local en el ' +
     'teléfono, sin internet y sin datos de pacientes. ' + (conLlave
@@ -13516,34 +13512,70 @@ function secConsulta() {
     '<div id="consulta-respuesta">' +
     consultaHistorial.map(htmlRespuestaConsulta).join('') +
     '</div></div>' +
-    '<h3>Resumen para decidir</h3>' +
-    tarjetaAnalisisConsulta(analisisLocalIA()) +
-    bloqueCasosHoy() +
-    '<h3>Colonias a trabajar (casos recientes + PHMR)</h3>' +
-    (colonias.length ? tabla(['Colonia', 'Municipio', 'Jur.', 'Casos', 'Alarma', 'Graves', 'PHMR zona'],
-      colonias.slice(0, 20).map(function (c) {
-        return [esc(c.colonia), esc(c.municipio), fmt(c.jur), fmt(c.casos), fmt(c.alarma),
-          fmt(c.graves), c.phmr == null ? '—' : fmt(c.phmr, 0)];
-      })) : '<p>Sin casos recientes en tus jurisdicciones.</p>') +
-    '<h3>Manzanas más calientes por ovitrampas (semana ' + (semOvi || '—') + ')</h3>' +
-    (manzanasCalientes.length ? tabla(['Municipio', 'Localidad', 'Jur.', 'Trampas', 'Huevecillos (PHMR)', 'Positividad'],
-      manzanasCalientes.map(function (m) {
-        return [esc(m.municipio), esc(m.localidad), fmt(m.jur), fmt(m.trampas),
-          '<b>' + fmt(m.phmr) + '</b>', fmt(m.positividad, 0) + ' %'];
-      })) : '<p>Importa PRIMARIO_OV para ver el calor por manzana.</p>') +
-    '<h3>Pendientes de rociado (sin ningún reporte): ' +
-    fmt(pend.pendientes.length) + '</h3>' +
-    '<p>' + fmt(pend.conAccion) + ' casos ya tienen actividad (' +
-    fmt(pend.trabajados) + ' casa trabajada, ' + fmt(pend.accionNoTrabajada) +
-    ' ausente/no localizada/renuente, ' + fmt(pend.fueraIndicador.length) +
-    ' trabajados fuera de 72 h). Esos ya tienen rociado: no son pendientes.</p>' +
-    (pend.pendientes.length
-      ? tabla(['Folio', 'Jur.', 'Sem.', 'Diagnóstico probable', 'Notificación', 'Estado'],
-          pend.pendientes.slice(0, 20).map(filaPendiente)) : '') +
-    '<h3>Insumos</h3><p>' + (alertas.length
-      ? 'Hay <b>' + fmt(alertas.length) + '</b> lotes que caducan en 90 días o ya caducaron.'
-      : 'Sin caducidades próximas en 90 días.') + '</p>' + insumosPorTerminarse(jurs);
-  return html;
+    '<div id="consulta-pesada"><p class="t-detalle">Cargando resumen…</p></div>';
+}
+function llenarConsultaPesada(seq) {
+  var destino = $('#consulta-pesada');
+  if (!destino || seq !== _consultaPesadaSeq || estado.seccion !== 'consulta') return;
+  var jurs = jursActivas();
+  var semOvi = datasetAnio('ovitrampas').maxSemana;
+  var pasos = [
+    function () {
+      return '<h3>Resumen para decidir</h3>' +
+        tarjetaAnalisisConsulta(analisisLocalIA()) + bloqueCasosHoy();
+    },
+    function () {
+      var colonias = C.coloniasRecomendadas(regs('dengue'),
+        regs('ovitrampas'), semOvi, jurs, POLIGONOS);
+      return '<h3>Colonias a trabajar (casos recientes + PHMR)</h3>' +
+        (colonias.length ? tabla(['Colonia', 'Municipio', 'Jur.', 'Casos', 'Alarma', 'Graves', 'PHMR zona'],
+          colonias.slice(0, 20).map(function (c) {
+            return [esc(c.colonia), esc(c.municipio), fmt(c.jur), fmt(c.casos), fmt(c.alarma),
+              fmt(c.graves), c.phmr == null ? '—' : fmt(c.phmr, 0)];
+          })) : '<p>Sin casos recientes en tus jurisdicciones.</p>');
+    },
+    function () {
+      var manzanas = semOvi ? C.phmrPorManzana(regs('ovitrampas'),
+        semOvi, jurs, POLIGONOS).slice(0, 15) : [];
+      return '<h3>Manzanas más calientes por ovitrampas (semana ' +
+        (semOvi || '—') + ')</h3>' +
+        (manzanas.length ? tabla(['Municipio', 'Localidad', 'Jur.', 'Trampas', 'Huevecillos (PHMR)', 'Positividad'],
+          manzanas.map(function (m) {
+            return [esc(m.municipio), esc(m.localidad), fmt(m.jur), fmt(m.trampas),
+              '<b>' + fmt(m.phmr) + '</b>', fmt(m.positividad, 0) + ' %'];
+          })) : '<p>Importa PRIMARIO_OV para ver el calor por manzana.</p>');
+    },
+    function () {
+      var pend = pendActual(jurs);
+      var alertas = alertasActuales(90);
+      return '<h3>Pendientes de rociado (sin ningún reporte): ' +
+        fmt(pend.pendientes.length) + '</h3>' +
+        '<p>' + fmt(pend.conAccion) + ' casos ya tienen actividad (' +
+        fmt(pend.trabajados) + ' casa trabajada, ' + fmt(pend.accionNoTrabajada) +
+        ' ausente/no localizada/renuente, ' + fmt(pend.fueraIndicador.length) +
+        ' trabajados fuera de 72 h). Esos ya tienen rociado: no son pendientes.</p>' +
+        (pend.pendientes.length
+          ? tabla(['Folio', 'Jur.', 'Sem.', 'Diagnóstico probable', 'Notificación', 'Estado'],
+              pend.pendientes.slice(0, 20).map(filaPendiente)) : '') +
+        '<h3>Insumos</h3><p>' + (alertas.length
+          ? 'Hay <b>' + fmt(alertas.length) + '</b> lotes que caducan en 90 días o ya caducaron.'
+          : 'Sin caducidades próximas en 90 días.') + '</p>' +
+        insumosPorTerminarse(jurs);
+    }];
+  destino.innerHTML = '';
+  (function siguiente(i) {
+    if (i >= pasos.length || seq !== _consultaPesadaSeq ||
+        estado.seccion !== 'consulta') return;
+    var html;
+    try { html = pasos[i](); }
+    catch (e) {
+      html = '<p class="t-detalle">Una parte del resumen no se pudo ' +
+        'calcular; la pregunta de arriba sigue funcionando.</p>';
+    }
+    var d = $('#consulta-pesada');
+    if (d) d.insertAdjacentHTML('beforeend', html);
+    setTimeout(function () { siguiente(i + 1); }, 10);
+  })(0);
 }
 function insumosPorTerminarse(jurs) {
   var resumen = C.resumenExistencias(existenciasActuales(), jurs,
@@ -15397,8 +15429,14 @@ function render() {
       var contenido = $('#contenido');
       
       contenido.classList.toggle('sin-animacion', conservar);
-      contenido.innerHTML = sec[2]();
-      enlazar();
+      try {
+        contenido.innerHTML = sec[2]();
+        enlazar();
+      } catch (e) {
+        contenido.innerHTML = '<h2>' + sec[1] + '</h2><p>Esta sección ' +
+          'no se pudo cargar. Cierra y vuelve a abrir la app; si sigue, ' +
+          'avísame qué pestaña es.</p>';
+      }
       clearTimeout(timer);
       ocultarCargando();
       _seccionRenderizada = estado.seccion;
@@ -16036,9 +16074,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.36';
+var VERSION_APP = '3.37';
 var NOVEDADES_APP = [
-  'Impacto Hotspot en Hotspots: qué se nebulizó por municipio y semana, con PHMR antes y después.'];
+  'Consulta IA abre al instante: la pregunta se pinta primero y el resumen carga por partes.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
