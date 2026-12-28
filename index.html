@@ -10279,6 +10279,74 @@ function bloqueSinInternet() {
     'Rol: <b>' + esc(etiquetaRol()) + '</b>.</div>';
 }
 
+
+
+function phmrMunicipioSemana(municipio, jur, semana) {
+  if (!semana || semana < 1) return null;
+  var r = C.phmrResumen(regs('ovitrampas'), semana, jur ? [jur] : jursActivas(), POLIGONOS);
+  var objetivo = C.norm(municipio || '').replace(/ NVO LEON| NUEVO LEON/g, '');
+  var manzanas = (r.manzanas || []).filter(function (m) {
+    return C.norm(m.municipio || '').replace(/ NVO LEON| NUEVO LEON/g, '') === objetivo;
+  });
+  if (!manzanas.length) return null;
+  return manzanas.reduce(function (a, m) { return a + m.huevos; }, 0) / manzanas.length;
+}
+function impactoHotspotDatos() {
+  var jurs = jursActivas();
+  var neb = C.filtrar(regs('nebulizacion'), jurs)
+    .filter(function (r) { return r.sem && r.municipio; });
+  var grupos = {};
+  neb.forEach(function (r) {
+    var k = [r.jur, C.norm(r.municipio), r.sem].join('|');
+    if (!grupos[k]) grupos[k] = { jur: r.jur, municipio: r.municipio, sem: r.sem,
+      operativos: 0, ha: 0, casas: 0, insecticidas: {}, fecha: r.fecha || '' };
+    var g = grupos[k];
+    g.operativos++; g.ha += r.haTrabajadas || 0; g.casas += r.casas || 0;
+    if (r.insecticida) g.insecticidas[r.insecticida] = true;
+    if (r.fecha && r.fecha > g.fecha) g.fecha = r.fecha;
+  });
+  var maxSem = datasetAnio('ovitrampas').maxSemana || 0;
+  return Object.keys(grupos).map(function (k) {
+    var g = grupos[k];
+    g.antes = phmrMunicipioSemana(g.municipio, g.jur, g.sem - 1);
+    g.despues1 = phmrMunicipioSemana(g.municipio, g.jur, g.sem + 1);
+    g.despues2 = phmrMunicipioSemana(g.municipio, g.jur, g.sem + 2);
+    var despues = g.despues2 != null ? g.despues2 : g.despues1;
+    g.cambioPct = (g.antes && despues != null)
+      ? (despues - g.antes) / g.antes * 100 : null;
+    g.semanaDespues = g.despues2 != null ? g.sem + 2 :
+      (g.despues1 != null ? g.sem + 1 : null);
+    g.evaluable = g.sem + 1 <= maxSem;
+    return g;
+  }).sort(function (a, b) { return b.sem - a.sem || b.ha - a.ha; }).slice(0, 30);
+}
+function bloqueImpactoHotspot() {
+  var datos = impactoHotspotDatos();
+  if (!datos.length) return '';
+  var filas = datos.map(function (g) {
+    var veredicto = g.cambioPct == null
+      ? (g.evaluable ? 'sin PHMR comparable' : 'aún no evaluable')
+      : (g.cambioPct <= -20 ? '<b class="ok">bajó</b>' :
+        (g.cambioPct >= 20 ? '<b class="rojo">subió</b>' : 'estable'));
+    return [esc(g.municipio), fmt(g.jur), 'Sem ' + fmt(g.sem) +
+      (g.fecha ? ' · ' + esc(g.fecha) : ''),
+      fmt(g.operativos) + ' op. · ' + fmt(g.ha, 1) + ' ha · ' +
+        esc(Object.keys(g.insecticidas).join(', ') || '—'),
+      g.antes == null ? '—' : fmt(g.antes, 1) + ' (sem ' + fmt(g.sem - 1) + ')',
+      g.despues1 == null ? '—' : fmt(g.despues1, 1),
+      g.despues2 == null ? '—' : fmt(g.despues2, 1),
+      (g.cambioPct == null ? '—' : (g.cambioPct > 0 ? '+' : '') +
+        fmt(g.cambioPct, 1) + ' %') + ' · ' + veredicto];
+  });
+  return '<h3>Impacto Hotspot: PHMR antes y después de nebulizar</h3>' +
+    '<p class="t-detalle">Bitácora por municipio y semana de nebulización: ' +
+    'qué se nebulizó (operativos, hectáreas e insecticida) y el PHMR del ' +
+    'municipio la semana anterior contra 1 y 2 semanas después. El cambio ' +
+    'se calcula contra la última semana posterior disponible.</p>' +
+    tabla(['Municipio', 'Jur.', 'Semana acción', 'Qué se nebulizó',
+      'PHMR antes', 'PHMR +1 sem', 'PHMR +2 sem', 'Cambio'], filas);
+}
+
 function secInicio() {
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
@@ -10411,7 +10479,7 @@ function secCasos() {
     '<p class="t-detalle">Comparativa de riesgo epidemiológico (casos) ' +
     'y entomológico (PHMR de ovitrampas): trabaja primero las áreas ' +
     'de arriba.</p>' +
-    '<h3>Curva epidémica por semana</h3>' + envolverGrafica('g-curva', 'grafica', 'Curva epidémica por semana') + detalleGrafica('g-curva') + bloqueHotspots() +
+    '<h3>Curva epidémica por semana</h3>' + envolverGrafica('g-curva', 'grafica', 'Curva epidémica por semana') + detalleGrafica('g-curva') + bloqueHotspots() + bloqueImpactoHotspot() +
     '<h3>Mapa: calor de ovitrampas, casos y rociado</h3>' + avisoOvitrampas() + controlesMapa() +
     '<canvas id="mapa"></canvas><div id="mapa-info" class="t-detalle"></div>' +
     '<div id="mapa-detalle" class="tarjeta" style="display:none"></div>' +
@@ -15968,10 +16036,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.35';
+var VERSION_APP = '3.36';
 var NOVEDADES_APP = [
-  'Modo sin internet reforzado: aviso en Inicio y antigüedad de los datos guardados en el teléfono.',
-  'Tablero por rol desde la creación de la cuenta: jefe, supervisor o técnico de campo.'];
+  'Impacto Hotspot en Hotspots: qué se nebulizó por municipio y semana, con PHMR antes y después.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
