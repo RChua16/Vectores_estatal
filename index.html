@@ -6379,8 +6379,10 @@ function actualizarEncabezado() {
   var nombre = nombrePerfil();
   var saludo = $('#saludo-encabezado');
   if (saludo) saludo.textContent = saludoHora() +
-    (nombre ? ', ' + nombre : '') + ' · Jurisdicciones ' +
-    estado.ajustes.jurs.join(' y ');
+    (nombre ? ', ' + nombre : '') +
+    (estado.ajustes.jurs.length
+      ? ' · Jurisdicciones ' + estado.ajustes.jurs.join(' y ')
+      : ' · Todo el estado');
   var av = $('#perfil-avatar');
   if (av) av.innerHTML = cuentaGoogle().foto
     ? '<img src="' + esc(cuentaGoogle().foto) + '" alt="">'
@@ -6534,7 +6536,14 @@ var estado = {
   clima: {},        
   seccion: 'inicio'
 };
-function jursActivas() { return estado.ajustes.verTodo ? null : estado.ajustes.jurs; }
+function jursActivas() {
+  return (estado.ajustes.verTodo || !estado.ajustes.jurs.length)
+    ? null : estado.ajustes.jurs;
+}
+
+function jursAsignadas() {
+  return estado.ajustes.jurs.length ? estado.ajustes.jurs : null;
+}
 
 function aniosDisponibles() {
   var set = {};
@@ -6879,7 +6888,7 @@ function reporteCasosActual() {
 }
 function resumenDiario() {
   
-  var jurs = estado.ajustes.jurs;
+  var jurs = jursAsignadas();
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'), jurs);
   return C.textoCasosHoy(reporteCasosActual(),
     { pendientes: pend.pendientes.length,
@@ -6890,7 +6899,7 @@ function revisarPendientesRC(forzar) {
   var hoy = C.fechaHoyLocal();
   if (!forzar && localStorage.getItem('tv-ultima-alerta-rc') === hoy) return;
   
-  var jurs = estado.ajustes.jurs;
+  var jurs = jursAsignadas();
   var pend = C.foliosPendientes(C.casosParaPendientes(regsRecientes('dengue'), regsRecientes('sinaveDengue')), regsRecientes('rc'),
     jurs, hoy);
   if (!pend.vencidos.length && !pend.porVencer.length) {
@@ -7182,7 +7191,7 @@ function notificarResumenSinaveDiario(forzar) {
   var pendNotif = C.foliosPendientes(
     C.casosParaPendientes(regsRecientes('dengue'),
       regsRecientes('sinaveDengue')),
-    regsRecientes('rc'), estado.ajustes.jurs);
+    regsRecientes('rc'), jursAsignadas());
   var texto = C.textoCasosHoy(reporteCasosActual(),
     { pendientes: pendNotif.pendientes.length,
       caducan: alertasActuales(90).length });
@@ -9307,7 +9316,7 @@ function avisoBasesViejas() {
 }
 function bloqueVistazo() {
   var v = resumenSinaveVistazo();
-  var pend = pendActual(estado.ajustes.jurs);
+  var pend = pendActual(jursAsignadas());
   var alertas = alertasActuales(90);
   var detalle = [['Dengue', v.resumen.nuevos.porPadecimiento.Dengue.total],
     ['Zika', v.resumen.nuevos.porPadecimiento.Zika.total],
@@ -9432,7 +9441,7 @@ function bloqueComparativa() {
 }
 
 function bloqueRutaDia() {
-  var pend = pendActual(estado.ajustes.jurs);
+  var pend = pendActual(jursAsignadas());
   var coord = {};
   regs('casosGeo').forEach(function (c) { coord[c.folio] = c; });
   var conCoord = pend.pendientes.filter(function (p) {
@@ -13545,11 +13554,15 @@ function dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
       }
       ctx.closePath();
     });
+    
     ctx.fillStyle = sel ? '#eec27a'
+      : claveSel ? '#c9d1d6'
       : activa ? coloresJur[(pp.j - 1) % 8] : '#c3ced4';
-    ctx.globalAlpha = sel ? 0.95 : activa ? 0.55 : 0.6;
+    ctx.globalAlpha = sel ? 0.95 : claveSel ? 0.55
+      : activa ? 0.55 : 0.6;
     ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = sel ? '#8d6e00' : '#5f7a86';
+    ctx.strokeStyle = sel ? '#8d6e00'
+      : claveSel ? '#9aa7ad' : '#5f7a86';
     ctx.lineWidth = sel ? 1.6 : 0.7; ctx.stroke();
   });
   if (conSectores)
@@ -14331,7 +14344,7 @@ function secAjustes() {
         '</label>';
     }).join('') +
     '<label><input type="checkbox" id="ver-todo"' + (a.verTodo ? ' checked' : '') +
-    '> Ver todo el estado (las 8 jurisdicciones)</label></div>' +
+    '> Todas las jurisdicciones (todo el estado)</label></div>' +
     '<h3>Semáforo PHMR (cortes)</h3><div class="formulario">' +
     '<label>Amarillo desde<input id="corte-amarillo" type="number" value="' + a.cortes.amarillo + '"></label>' +
     '<label>Naranja desde<input id="corte-naranja" type="number" value="' + a.cortes.naranja + '"></label>' +
@@ -14364,36 +14377,30 @@ function secAjustes() {
     '<button class="btn" id="guardar-ia">Guardar Consulta IA</button></div>' +
     '<h3>Notificaciones</h3><div class="controles">' +
     '<label><input type="checkbox" id="notif"' + (a.notificaciones ? ' checked' : '') +
-    '> Avisos: resumen general estatal SINAVE diario, insumos por caducar y ' +
-    'pendientes de rociado solo sin ningún reporte (no renuentes, ausentes, ' +
-    'no localizados ni trabajados fuera de las 72 h, que ya tienen rociado)</label>' +
+    '> Avisos: casos SINAVE del día, insumos por caducar y ' +
+    'pendientes de rociado sin reporte</label>' +
     '<label><input type="checkbox" id="sync-manana"' +
     (a.syncManana !== false ? ' checked' : '') +
-    '> Sincronización en segundo plano desde las 6:00 a. m. con ' +
-    'intentos de notificación a las 6:00, 6:30 y 7:00 (sin abrir ' +
-    'la app): baja la carpeta compartida y notifica diario el ' +
-    'resumen general estatal SINAVE: casos nuevos notificados y ' +
-    'confirmados nuevos (Dengue, Zika y Chikungunya), aunque sea ' +
-    'cero, en cuanto estén los 3 archivos de hoy y una sola vez. ' +
-    'Si Android no concede la alarma exacta, se intenta en una ' +
-    'ventana corta después de cada hora y al abrir la app.</label>' +
+    '> Sincronizar y avisar en segundo plano 6:00, 6:30 y 7:00, ' +
+    'sin abrir la app</label>' +
     '<button class="btn ver-notif-sinave">Ver notificación de hoy</button>' +
     (window.TableroNative && window.TableroNative.abrirAjustesAlarmaExacta
-      ? '<button class="btn-mini" id="alarma-exacta">Permitir alarma exacta ' +
-        'para sincronizar y avisar 6:00, 6:30 y 7:00 en punto</button>' : '') +
+      ? '<button class="btn-mini" id="alarma-exacta">Permitir alarma ' +
+        'exacta (6:00 en punto)</button>' : '') +
     (!(window.TableroNative && window.TableroNative.notify) && window.Notification
-      ? '<button class="btn-mini" id="pedir-notif">Permitir notificaciones en este navegador</button>' +
-        '<p class="t-detalle">En iPhone las notificaciones web solo funcionan con la app ' +
-        'agregada a la pantalla de inicio (iOS 16.4 o más nuevo) y sin garantía de ' +
-        'aviso en segundo plano.</p>'
+      ? '<button class="btn-mini" id="pedir-notif">Permitir ' +
+        'notificaciones en este navegador</button>' +
+        '<p class="t-detalle">En iPhone: agrega la app a la pantalla ' +
+        'de inicio (iOS 16.4+).</p>'
       : '') + '</div>' +
     '<h3>Actualizaciones</h3>' +
     (window.TableroNative && window.TableroNative.buscarActualizacion
       ? '<p>Versión instalada: <b id="version-actual">…</b></p>' +
         '<p class="t-detalle">La app revisa sola si hay una versión ' +
         'nueva (al abrirla y una vez al día), la <b>descarga ' +
-        'automáticamente</b> y te avisa con una notificación con los ' +
-        'cambios. Android no permite instalar en silencio fuera de ' +
+        'automáticamente</b> y te avisa con una notificación sencilla. ' +
+        'Las mejoras se muestran al abrir la app ya actualizada. ' +
+        'Android no permite instalar en silencio fuera de ' +
         'Google Play, así que solo tocas la notificación y luego ' +
         '<b>«Instalar»</b>: se instala encima sin perder tus datos. ' +
         'La primera vez puede pedirte permitir instalar apps desde ' +
@@ -14552,8 +14559,10 @@ function enlazar() {
     chk.onchange = function () {
       var sel = $$('.jur-check').filter(function (c) { return c.checked; })
         .map(function (c) { return parseInt(c.value, 10); });
-      if (!sel.length) { chk.checked = true; alert('Deja al menos una jurisdicción a tu cargo.'); return; }
-      estado.ajustes.jurs = sel; estado.ajustes.configurado = true; guardarAjustes(); render();
+      
+      estado.ajustes.jurs = sel;
+      if (!sel.length) estado.ajustes.verTodo = true;
+      estado.ajustes.configurado = true; guardarAjustes(); render();
     };
   });
   var gn = $('#guardar-nombre');
@@ -15046,6 +15055,36 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
+var VERSION_APP = '3.29';
+var NOVEDADES_APP = [
+  'Nombres de municipio sin «NVO LEON» en selector, leyenda y animación.',
+  'Al elegir un municipio, solo él va pintado y los demás en gris.',
+  'Mapa, animación y GIF descargado con el mismo estilo.',
+  'Título de la animación completo y leyenda compacta que no tapa casos.',
+  'Puedes dejar solo «Todas las jurisdicciones» sin ninguna propia.',
+  'Ajustes > Notificaciones más resumido.',
+  'La notificación de versión nueva ya no describe mejoras: se ven aquí, una sola vez.'];
+function mostrarNovedadesSiActualizo() {
+  var previa = null;
+  try {
+    previa = localStorage.getItem('tv-version-vista');
+    localStorage.setItem('tv-version-vista', VERSION_APP);
+  } catch (e) { return; }
+  if (!previa || previa === VERSION_APP) return;
+  var el = $('#bienvenida');
+  if (!el) return;
+  el.innerHTML = '<div class="hoja">' +
+    '<h2>Novedades de la versión ' + VERSION_APP + '</h2>' +
+    '<ul>' + NOVEDADES_APP.map(function (n) {
+      return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' +
+    '<button class="btn grande" id="novedades-ok">OK</button></div>';
+  el.classList.add('visible');
+  $('#novedades-ok').onclick = function () {
+    el.classList.remove('visible');
+  };
+}
+
+
 function mostrarBienvenida() {
   var el = $('#bienvenida');
   if (!el) return;
@@ -15066,6 +15105,9 @@ function mostrarBienvenida() {
           ? ' <span class="t-detalle">(zona ' + esc(j.zonaMonterrey) + ')</span>' : '') +
         '</label>';
     }).join('') + '</div>' +
+    '<div class="jur-lista"><label><input type="checkbox" id="bv-todas"' +
+    (a.verTodo ? ' checked' : '') +
+    '> <b>Todas las jurisdicciones (todo el estado)</b></label></div>' +
     '<button class="btn grande" id="bv-guardar">Empezar</button>' +
     '<button class="btn-mini" id="bv-saltar" style="width:100%;padding:11px">Ahora no</button>' +
     '</div>';
@@ -15073,9 +15115,9 @@ function mostrarBienvenida() {
   $('#bv-guardar').onclick = function () {
     var sel = $$('.bv-jur').filter(function (c) { return c.checked; })
       .map(function (c) { return parseInt(c.value, 10); });
-    if (!sel.length) { alert('Elige al menos una jurisdicción a tu cargo.'); return; }
     estado.ajustes.nombreSupervisor = $('#bv-nombre').value.trim();
     estado.ajustes.jurs = sel;
+    estado.ajustes.verTodo = $('#bv-todas').checked || !sel.length;
     estado.ajustes.configurado = true;
     estado.ajustes.bienvenidaVista = true;
     el.classList.remove('visible');
@@ -15136,6 +15178,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   mostrarBloqueo(function () {
     render();
     if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
+    else mostrarNovedadesSiActualizo();
   });
   actualizarResumenNativo();
   revisarAlertasInsumos(false);
