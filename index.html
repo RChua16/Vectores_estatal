@@ -5035,6 +5035,7 @@ function etiquetaPresentacion(presentacion) {
   if (/^CUNETE/.test(p)) return 'cuñetes';
   if (/^PABELLON/.test(p)) return 'pabellones';
   if (/^GARRAFA/.test(p)) return 'garrafas';
+  if (/^SACO/.test(p)) return 'sacos';
   return 'presentaciones';
 }
 
@@ -5048,8 +5049,30 @@ function descripcionPresentacion(presentacion) {
 }
 
 function claveProducto(nombre) {
-  return norm(nombre).replace(/\bAL\b/g, ' ').replace(/GRANULADO/g, 'GRANULAR')
+  
+  return norm(nombre).replace(/\bAL\b/g, ' ')
+    .replace(/\bGRANUL(AR|ADO|ADA)\b/g, ' ')
     .replace(/[^A-Z0-9%+. ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+var PRESENTACIONES_REGISTRADAS = {
+  'CLORPIRIFOS ETIL 13.624%':
+    { presentacion: 'tambo de 208 L', cantidad: 208, unidad: 'L' },
+  'PROPOXUR 70%':
+    { presentacion: 'caja con 32 sobres de 143 gr',
+      cantidad: 32 * 143 / 1000, unidad: 'kg' },
+  
+  'SPINOSAD 2.5%':
+    { presentacion: 'saco de 20 kg', cantidad: 20, unidad: 'kg' },
+  'ALFACIPERMETRINA 3.26% + IMIDACLOPRID 10.69%':
+    { presentacion: 'caja con 12 botes de 1 L', cantidad: 12, unidad: 'L' },
+  'BACILLUS THURINGIENSIS 5.35% + METOPRENO 1.60%':
+    { presentacion: 'saco de 18 kg', cantidad: 18, unidad: 'kg' },
+  'TEMEFOS 1%':
+    { presentacion: 'saco de 15 kg', cantidad: 15, unidad: 'kg' }
+};
+function presentacionRegistrada(nombre) {
+  return PRESENTACIONES_REGISTRADAS[claveProducto(nombre)] || null;
 }
 
 function consumoReciente(datasets, jurs, semanasVentana) {
@@ -5175,6 +5198,10 @@ function gastoPorInsecticida(datasets, jurs) {
 
 function avanceFoliosLote(datasets, existencias, jurs, equivalencias) {
   var capacidadPorProducto = {};
+  
+  Object.keys(PRESENTACIONES_REGISTRADAS).forEach(function (k) {
+    capacidadPorProducto[k] = PRESENTACIONES_REGISTRADAS[k];
+  });
   (existencias || []).forEach(function (e) {
     var k = claveProducto(e.producto || e.insecticida || '');
     if (!k || capacidadPorProducto[k]) return;
@@ -5240,6 +5267,9 @@ function avanceFoliosLote(datasets, existencias, jurs, equivalencias) {
 
 function insecticidasSinPresentacion(datasets, existencias, equivalencias) {
   var conPresentacion = {};
+  Object.keys(PRESENTACIONES_REGISTRADAS).forEach(function (k) {
+    conPresentacion[k] = PRESENTACIONES_REGISTRADAS[k].presentacion;
+  });
   (existencias || []).forEach(function (e) {
     var k = claveProducto(e.producto || e.insecticida || '');
     if (k && equivalenciaPresentacion(e.presentacion, equivalencias))
@@ -5587,6 +5617,7 @@ C.semaforoCaducidad = semaforoCaducidad;
 C.equivalenciaPresentacion = equivalenciaPresentacion;
 C.etiquetaPresentacion = etiquetaPresentacion;
 C.descripcionPresentacion = descripcionPresentacion; C.claveProducto = claveProducto;
+C.presentacionRegistrada = presentacionRegistrada;
 C.consumoReciente = consumoReciente; C.resumenExistencias = resumenExistencias;
 
 
@@ -8891,7 +8922,9 @@ function barrasAgrupadas(canvas, etiquetas, series) {
       }
     });
   });
-  ctx.fillStyle = '#5a6b72'; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = document.documentElement.getAttribute('data-tema') === 'oscuro'
+    ? '#a7bcc0' : '#5a6b72';
+  ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
   var paso = Math.max(1, Math.ceil(visibles / 12));
   etiquetas.forEach(function (e, i) {
     if (i % paso !== 0) return;
@@ -13028,14 +13061,36 @@ function comboPHMR(canvas, filas) {
       ctx.fillStyle = '#1565c0';
       ctx.fillRect(x + 1, arriba + alto - bh, Math.max(bw - 2, 1), bh);
       if (bw >= 20) {
-        ctx.fillStyle = '#37474f'; ctx.font = 'bold 9.5px Inter, sans-serif';
+        ctx.fillStyle = colorTextoGrafica();
+        ctx.font = 'bold 9.5px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(fmt(f.phmr, 0), x + bw / 2, arriba + alto - bh - 3);
       }
     }
-    if (bw >= 14 && f.clima) {
+  });
+  
+  var oscuroGrafica =
+    document.documentElement.getAttribute('data-tema') === 'oscuro';
+  var coloresClima = { 'lluvia-fuerte': '#1565c0', 'lluvia': '#42a5f5',
+    'frio': '#00acc1', 'sol': '#f9a825' };
+  ctx.fillStyle = oscuroGrafica ? '#1a3036' : '#eef5f5';
+  ctx.fillRect(izq, h - 40, ancho, 15);
+  ctx.strokeStyle = oscuroGrafica ? '#2a444b' : '#d7e2e4';
+  ctx.strokeRect(izq, h - 40, ancho, 15);
+  ctx.fillStyle = oscuroGrafica ? '#a7bcc0' : '#5a6b72';
+  ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('Clima', izq - 3, h - 29);
+  filas.forEach(function (f, i) {
+    if (!f.climaTipo) return;
+    var x = izq + (i - vista.inicio) * bw;
+    if (x + bw < izq || x > izq + ancho) return;
+    ctx.fillStyle = coloresClima[f.climaTipo] || '#90a4ae';
+    ctx.fillRect(Math.max(x, izq) + 0.5, h - 38,
+      Math.max(Math.min(bw, izq + ancho - x) - 1, 1), 11);
+    if (bw >= 13 && f.clima) {
       ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(f.clima, x + bw / 2, h - 24);
+      ctx.fillStyle = colorTextoGrafica();
+      ctx.fillText(f.clima, x + bw / 2, h - 28);
     }
   });
   [['probables', '#2e7d32'], ['confirmados', '#c62828']].forEach(function (serie) {
@@ -13054,7 +13109,8 @@ function comboPHMR(canvas, filas) {
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
     });
   });
-  ctx.fillStyle = '#5a6b72'; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = oscuroGrafica ? '#a7bcc0' : '#5a6b72';
+  ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
   var paso = Math.max(1, Math.ceil(visibles / 12));
   filas.forEach(function (f, i) {
     if (i % paso !== 0) return;
@@ -13133,6 +13189,8 @@ function bloqueComportamientoOvitrampas() {
     g.lluvia = lluvias.length ? lluvias.reduce(function (a, b) { return a + b; }, 0) : null;
     g.clima = g.lluvia == null ? '' : g.lluvia >= 20 ? '🌧️' : g.lluvia >= 5 ? '🌦️'
       : (g.temp != null && g.temp < 15 ? '❄️' : '☀️');
+    g.climaTipo = g.lluvia == null ? '' : g.lluvia >= 20 ? 'lluvia-fuerte'
+      : g.lluvia >= 5 ? 'lluvia' : (g.temp != null && g.temp < 15 ? 'frio' : 'sol');
   });
   var html = tarjetaGraficaPeriodo('Comportamiento ovitrampas: PHMR vs acciones',
     'g-of-phmr', 'phmr', false,
