@@ -1,8 +1,8 @@
 {
-  "versionCode": 45,
-  "versionName": "3.24",
-  "cambios": "Revisión de actualizaciones en segundo plano cada 6 horas con aviso en la barra, sin abrir la app",
+  "versionCode": 46,
+  "versionName": "3.25",
+  "cambios": "Aviso SINAVE por lote nuevo aunque venga fechado ayer; revisión de actualización en fondo cada 6 horas y en los intentos de la mañana",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "99a0f6479b29f916d767f9a42ab3ece671539a5cc3f0cfc3aadb9b225b653e42",
+  "sha256": "a5b22f4b679a9caedfb17f3887fad93ad13a6b18cd0b395548d2d52567eac962",
   "tamano": 3373239
 }
