@@ -1,8 +1,8 @@
 {
-  "versionCode": 59,
-  "versionName": "3.38",
-  "cambios": "Registro con Google y aprobación del jefe",
+  "versionCode": 60,
+  "versionName": "3.39",
+  "cambios": "Solo la cuenta de trabajo de Ruben aprueba accesos",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "d2f1513049c32b237ebaf30dbff82b26731a9d9c092d7925e5b12c29ca2951ea",
+  "sha256": "dc98d6d440fc9474cb020a1302d859be361e761a466251b48345a77ff1768858",
   "tamano": 3401911
 }
