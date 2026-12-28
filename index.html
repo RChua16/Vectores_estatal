@@ -363,6 +363,16 @@ html[data-diseno="clasico"] #nav button .nav-icono{font-size:16px}
 html[data-diseno="clasico"] #nav button.activa{background:var(--teal);color:#fff;border-color:var(--teal)}
 html[data-diseno="clasico"] .acceso-rapido,html[data-diseno="clasico"] .menu-tarjeta{border-radius:14px;box-shadow:none}
 html[data-diseno="clasico"] #aviso-flotante{bottom:auto}
+
+/* v3.45: accesibilidad */
+body.letra-grande{font-size:18px}
+body.letra-grande .t-detalle,body.letra-grande table,body.letra-grande .controles{font-size:16px}
+body.letra-grande .btn,body.letra-grande .btn-mini,body.letra-grande .chip{min-height:52px;font-size:16px}
+body.letra-grande h2{font-size:29px}body.letra-grande h3{font-size:21px}
+html.alto-contraste{--texto:#000;--gris:#263238;--borde:#546e7a;--superficie:#fff;--superficie2:#eef3f3;--teal:#005b63;--teal-osc:#003d43}
+html[data-tema="oscuro"].alto-contraste{--texto:#fff;--gris:#e0f2f1;--borde:#b0bec5;--superficie:#000;--superficie2:#102a30;--teal:#4dd0e1;--teal-osc:#b2ebf2}
+html.alto-contraste .tarjeta,html.alto-contraste .formulario,html.alto-contraste .controles{border-width:2px}
+.tabla-acciones{display:flex;justify-content:flex-end;margin:6px 0}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -6745,8 +6755,15 @@ function avatarHtml(clase) {
 }
 function aplicarTema() {
   var tema = estado.ajustes.tema || 'sistema';
-  var oscuro = tema === 'oscuro' || (tema === 'sistema' && window.matchMedia &&
+  var hora = new Date().getHours();
+  var oscuro = tema === 'oscuro' ||
+    (tema === 'automatico' && (hora >= 19 || hora < 7)) ||
+    (tema === 'sistema' && window.matchMedia &&
     window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('alto-contraste',
+    !!estado.ajustes.altoContraste);
+  if (document.body) document.body.classList.toggle('letra-grande',
+    !!estado.ajustes.letraGrande);
   document.documentElement.setAttribute('data-tema', oscuro ? 'oscuro' : 'claro');
   document.documentElement.setAttribute('data-diseno',
     estado.ajustes.diseno === 'clasico' ? 'clasico' : 'nuevo');
@@ -8990,11 +9007,37 @@ function tarjeta(titulo, valor, detalle) {
     '<div class="t-valor">' + esc(valor) + '</div>' +
     (detalle ? '<div class="t-detalle">' + detalle + '</div>' : '') + '</div>';
 }
+var _tablasExportables = [];
+function textoCeldaExportable(celda) {
+  var d = document.createElement('div');
+  d.innerHTML = String(celda == null ? '' : celda);
+  return (d.textContent || '').replace(/\s+/g, ' ').trim();
+}
+function exportarTablaExcel(indice) {
+  var t = _tablasExportables[indice];
+  if (!t) return;
+  var filas = [t.encabezados].concat(t.filas.map(function (f) {
+    return (Array.isArray(f) ? f : f.celdas).map(textoCeldaExportable);
+  }));
+  var csv = '\ufeff' + filas.map(function (f) {
+    return f.map(function (c) {
+      return '"' + String(c).replace(/"/g, '""') + '"';
+    }).join(';');
+  }).join('\r\n');
+  descargarTextoArchivo(csv,
+    'vectores-tabla-' + C.fechaHoyLocal() + '.csv',
+    'text/csv;charset=utf-8');
+}
 function tabla(encabezados, filas) {
+  var indiceTabla = _tablasExportables.length;
+  _tablasExportables.push({ encabezados: encabezados, filas: filas || [] });
   
   var totalFilas = (filas || []).length;
   if (totalFilas > 250) filas = filas.slice(0, 250);
-  return '<div class="tabla-wrap"><table><thead><tr>' +
+  return '<div class="tabla-acciones"><button type="button" ' +
+    'class="btn-mini" data-exportar-tabla="' + indiceTabla + '">' +
+    '⬇ Excel (tabla filtrada)</button></div>' +
+    '<div class="tabla-wrap"><table><thead><tr>' +
     encabezados.map(function (e) { return '<th>' + esc(e) + '</th>'; }).join('') +
     '</tr></thead><tbody>' + filas.map(function (f) {
       var celdas = Array.isArray(f) ? f : f.celdas;
@@ -10893,6 +10936,30 @@ function antiguedadDatos() {
   return fechas.length ? fechas[fechas.length - 1] : null;
 }
 
+
+window.addEventListener('error', function (e) {
+  try {
+    localStorage.setItem('tv-ultimo-error', JSON.stringify({
+      fecha: new Date().toISOString(),
+      mensaje: String(e.message || 'Error').slice(0, 300),
+      seccion: estado.seccion }));
+  } catch (err) {}
+});
+function reportarErrorUnToque() {
+  var ultimo = '';
+  try { ultimo = localStorage.getItem('tv-ultimo-error') || ''; } catch (e) {}
+  var texto = 'Reporte de error · Vectores Estatal ' + VERSION_APP + '\n' +
+    'Sección: ' + estado.seccion + '\n' +
+    'Rol: ' + etiquetaRol() + '\n' +
+    'Diseño: ' + (estado.ajustes.diseno || 'nuevo') +
+    ' · Tema: ' + (estado.ajustes.tema || 'sistema') + '\n' +
+    'Última sincronización: ' +
+    (estado.ajustes.driveUltimaSync || 'sin registro') + '\n' +
+    'Lote SINAVE: ' + (estado.ajustes.sinaveUltimaDescarga || '—') + '\n' +
+    (ultimo ? 'Último error guardado: ' + ultimo + '\n' : '') +
+    'Describe aquí qué pasó: ';
+  compartirTextoGenerico(texto);
+}
 function bloqueIndicadorSync() {
   var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
   var lote = estado.ajustes.sinaveUltimaDescarga || '';
@@ -14237,6 +14304,7 @@ function secConsulta() {
       return '<button type="button" class="chip" data-consulta-sugerida="' +
         esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
     '<button class="btn" id="consulta-local">Preguntar</button>' +
+    '<button class="btn-mini" id="consulta-voz">🎙 Preguntar por voz</button>' +
     '<button class="btn-mini" id="consulta-linea"' +
     (conLlave ? '' : ' disabled') + '>Responder en línea con mi llave</button>' +
     '<div id="consulta-respuesta">' +
@@ -15964,7 +16032,7 @@ function secAjustes() {
     '<button class="btn-mini" id="ver-guia">Ver guía de primera vez</button></div>' +
     '<h3>Diseño</h3><div class="formulario">' +
     '<div class="segmentado" id="segmento-tema">' +
-    [['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Sistema']]
+    [['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Sistema'], ['automatico', 'Automático']]
       .map(function (o) {
         return '<button type="button" data-tema="' + o[0] + '"' +
           ((a.tema || 'sistema') === o[0] ? ' class="activa"' : '') +
@@ -15977,7 +16045,16 @@ function secAjustes() {
         (((a.diseno || 'nuevo') === o[0]) ? ' class="activa"' : '') +
         '>' + o[1] + '</button>'; }).join('') + '</div>' +
     '<p class="t-detalle">Clásico regresa la vista anterior sin perder ' +
-    'ninguna mejora ni función.</p></div>' +
+    'ninguna mejora ni función. Automático oscurece de 7 p. m. a 7 a. m.</p>' +
+    '<h4>Accesibilidad</h4>' +
+    '<label class="interruptor"><input type="checkbox" ' +
+    'data-accesibilidad="letraGrande"' +
+    (a.letraGrande ? ' checked' : '') + '> Letra grande</label>' +
+    '<label class="interruptor"><input type="checkbox" ' +
+    'data-accesibilidad="altoContraste"' +
+    (a.altoContraste ? ' checked' : '') + '> Alto contraste</label>' +
+    '<button class="btn-mini" id="reportar-error">Reportar un error en un toque</button>' +
+    '</div>' +
     '<h3>Compartir y respaldo</h3><div class="formulario">' +
     bloqueQR('qr-descarga', urlDescargaApp(), 'QR para descargar la app',
       'Escanea para abrir Vectores Estatal e instalarla/agregarla.') +
@@ -16285,6 +16362,7 @@ function render() {
       
       contenido.classList.toggle('sin-animacion', conservar);
       try {
+        _tablasExportables = [];
         contenido.innerHTML = sec ? sec[2]() :
           '<h2>' + esc(secSolicitada ? secSolicitada[1] : 'Inicio') + '</h2>' +
           bloqueRegistro() + bloqueSinInternet();
@@ -16486,6 +16564,18 @@ function enlazar() {
     b.onclick = function () { decidirRegistro(b.dataset.rechazarRegistro, 'rechazado')
       .then(render).catch(function (e) { alert(e.message); }); }; });
   $$('[data-qr]').forEach(function (cv) { dibujarQR(cv, cv.dataset.qr); });
+  $$('[data-exportar-tabla]').forEach(function (b) {
+    b.onclick = function () {
+      exportarTablaExcel(parseInt(b.dataset.exportarTabla, 10)); };
+  });
+  $$('[data-accesibilidad]').forEach(function (chk) {
+    chk.onchange = function () {
+      estado.ajustes[chk.dataset.accesibilidad] = chk.checked;
+      aplicarTema(); guardarAjustes(); render();
+    };
+  });
+  var btnError = $('#reportar-error');
+  if (btnError) btnError.onclick = reportarErrorUnToque;
   $$('#segmento-diseno button').forEach(function (b) {
     b.onclick = function () {
       estado.ajustes.diseno = b.dataset.diseno;
@@ -16890,6 +16980,29 @@ function enlazar() {
     registrarTurnoConsulta(pregunta, r.texto, r.tabla);
     pintarHistorialConsulta();
   }
+  var btnVoz = $('#consulta-voz');
+  if (btnVoz) btnVoz.onclick = function () {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      alert('Este teléfono/navegador no ofrece dictado por voz aquí; usa el micrófono del teclado.');
+      return;
+    }
+    var rec = new Rec();
+    rec.lang = 'es-MX'; rec.interimResults = false; rec.maxAlternatives = 1;
+    btnVoz.textContent = '🎙 Escuchando… habla ahora';
+    rec.onresult = function (ev) {
+      var textoVoz = ev.results[0][0].transcript;
+      var inp = $('#consulta-pregunta');
+      if (inp) inp.value = textoVoz;
+      preguntarConsultaLocal(textoVoz);
+    };
+    rec.onerror = function () {
+      btnVoz.textContent = '🎙 Preguntar por voz';
+      alert('No se pudo escuchar. Revisa el permiso de micrófono.');
+    };
+    rec.onend = function () { btnVoz.textContent = '🎙 Preguntar por voz'; };
+    rec.start();
+  };
   var btnLocal = $('#consulta-local');
   if (btnLocal) btnLocal.onclick = function () {
     preguntarConsultaLocal(($('#consulta-pregunta') || {}).value || '');
@@ -16981,11 +17094,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.44';
+var VERSION_APP = '3.45';
 var NOVEDADES_APP = [
-  'Interruptor Diseño nuevo/clásico en Ajustes: puedes volver a la vista clásica sin perder mejoras.',
-  'QR para descargar la app y QR de registro con rol y jurisdicción.',
-  'Respaldo de configuración exportable/importable e indicador de sincronización y antigüedad en Inicio.'];
+  'Letra grande, alto contraste y modo oscuro automático por horario.',
+  'Cada tabla filtrada se puede descargar para Excel.',
+  'Consulta por voz con el micrófono y reporte de error en un toque desde Ajustes.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
