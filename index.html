@@ -5468,11 +5468,16 @@ function sinaveDescargaListaParaAvisar(d) {
   var tresHoy = !!(tiposHoy.dengue && tiposHoy.zika &&
     tiposHoy.chikungunya);
   if (tresHoy) return true;
-  var hayDeHoy = d.fechaMaxima === hoy;
-  var tresTipos = !!(tipos.dengue && tipos.zika && tipos.chikungunya);
-  if (!hayDeHoy || !tresTipos) return false;
+  
+  var lote = d.tiposLote || tipos;
+  var tresLote = !!(lote.dengue && lote.zika && lote.chikungunya);
+  if (!tresLote || !d.fechaMaxima) return false;
+  if (d.fechaMaxima > hoy) return false;
+  var limite = new Date(hoy + 'T12:00:00');
+  limite.setDate(limite.getDate() - 3);
+  if (d.fechaMaxima < fechaHoyLocal(limite)) return false;
   if (d.forzar) return true;
-  return (d.minutos == null ? 0 : d.minutos) >= 7 * 60;
+  return d.fechaMaxima !== (d.loteNotificado || '');
 }
 function textoNotificacionCasos(casos) {
   var lista = (casos || []).slice().sort(function (a, b) {
@@ -7064,7 +7069,10 @@ function notificarResumenSinaveDiario(forzar) {
   if (!estado.ajustes.notificaciones) return Promise.resolve(false);
   var hoy = C.fechaHoyLocal();
   if (_resumenSinaveEnCurso) return Promise.resolve(false);
-  if (!forzar && estado.ajustes.sinaveResumenNotificado === hoy) {
+  
+  var loteActual = estado.ajustes.sinaveUltimaDescarga || '';
+  if (!forzar && loteActual &&
+      estado.ajustes.sinaveLoteNotificado === loteActual) {
     marcarAvisoSinaveNativo(hoy);
     return Promise.resolve(false);
   }
@@ -7098,6 +7106,8 @@ function notificarResumenSinaveDiario(forzar) {
       estado.ajustes.sinaveUltimaDescarga || hoy);
   if (!usarUltimo) {
     estado.ajustes.sinaveResumenNotificado = hoy;
+    if (loteActual)
+      estado.ajustes.sinaveLoteNotificado = loteActual;
     estado.ajustes.sinaveUltimoResumen = { fecha: hoy, nuevos: nuevos,
       confirmados: confirmados,
       fechaDescarga: estado.ajustes.sinaveUltimaDescarga || hoy };
@@ -7868,7 +7878,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   linea('<p>Revisando ' + (soloSinave
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
   var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0 };
-  var tiposSinaveSync = {}, tiposSinaveHoy = {};
+  var tiposSinaveSync = {}, tiposSinaveHoy = {}, tiposSinaveLote = {};
   return (hayPuenteDrive() ? listarCarpetaDrive(idCarpeta)
     : listarCarpetaDriveApi(idCarpeta)).then(function (archivos) {
     var excels = archivos.filter(function (a) {
@@ -7916,6 +7926,21 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       if (/CHIKUNGUNYA|CHIKV/.test(n)) {
         tiposSinaveSync.chikungunya = true;
         if (esDeHoy) tiposSinaveHoy.chikungunya = true; }
+      if (fArchivo && fArchivo === _syncSinaveFechaMaxima) {
+        if (/DENGUE/.test(n)) tiposSinaveLote.dengue = true;
+        if (/ZIKA/.test(n)) tiposSinaveLote.zika = true;
+        if (/CHIKUNGUNYA|CHIKV/.test(n))
+          tiposSinaveLote.chikungunya = true;
+      }
+    });
+    if (soloSinave) excels.forEach(function (a) {
+      if (fechaArchivoSinave(a.nombre) !== _syncSinaveFechaMaxima)
+        return;
+      var n = C.norm(a.nombre);
+      if (/DENGUE/.test(n)) tiposSinaveLote.dengue = true;
+      if (/ZIKA/.test(n)) tiposSinaveLote.zika = true;
+      if (/CHIKUNGUNYA|CHIKV/.test(n))
+        tiposSinaveLote.chikungunya = true;
     });
     excels.sort(function (a, b) {
       if (soloSinave && opciones.forzarSinave) {
@@ -8064,6 +8089,8 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       _syncSinaveOk = !res.fallos && hayDescargasSinaveCompletas() &&
         C.sinaveDescargaListaParaAvisar({
           tiposHoy: tiposSinaveHoy, tipos: tiposSinaveSync,
+          tiposLote: tiposSinaveLote,
+          loteNotificado: estado.ajustes.sinaveLoteNotificado || '',
           fechaMaxima: _syncSinaveFechaMaxima,
           hoy: C.fechaHoyLocal(),
           minutos: ahoraSync.getHours() * 60 + ahoraSync.getMinutes(),
