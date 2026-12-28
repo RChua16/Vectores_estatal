@@ -1,8 +1,8 @@
 {
-  "versionCode": 47,
-  "versionName": "3.26",
-  "cambios": "Consulta IA limpia historial, insumos sin presentación marcados, SINAVE solo su carpeta sin falso error, widget C con cifras, tabla compartida 48 autóctonos 4 foráneos y defunciones reales, animación con filtro por municipio, zoom al área y leyenda sobre el mapa",
+  "versionCode": 48,
+  "versionName": "3.27",
+  "cambios": "Presentaciones de insumos registradas (Clorpirifós tambo 208 L, Propoxur caja 32 sobres, Spinosad saco 20 kg, Alfacipermetrina caja 12 botes, Bti+Metopreno saco 18 kg, Temefos saco 15 kg) y franja de clima visible en PHMR en claro y oscuro",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "254e3df863d2b5d7a0a9a0fda6e455db0ccaf26c35da0c59e077a6d64035faa4",
+  "sha256": "1175ee823e8282b0bcb28b6f94df0542de619b6f94bc2d91baff7a20f2e101c1",
   "tamano": 3377335
 }
