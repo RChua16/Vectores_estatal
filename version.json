@@ -1,8 +1,8 @@
 {
-  "versionCode": 61,
-  "versionName": "3.40",
-  "cambios": "Rediseño amigable v3 con navegación inferior y menú de secciones",
+  "versionCode": 62,
+  "versionName": "3.41",
+  "cambios": "Corrección urgente de navegación inferior y pantalla en blanco",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "2d196efc2c0e8b4df5c3eb51af0bf5a09584854022e6ef566df5fab83f8a3298",
+  "sha256": "3fee8c8ba4e19dad1dabba7a57c1bbf66175dcdb1549191a28442fcc394a819a",
   "tamano": 3401911
 }
