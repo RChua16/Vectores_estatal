@@ -1,8 +1,8 @@
 {
-  "versionCode": 46,
-  "versionName": "3.25",
-  "cambios": "Aviso SINAVE por lote nuevo aunque venga fechado ayer; revisión de actualización en fondo cada 6 horas y en los intentos de la mañana",
+  "versionCode": 47,
+  "versionName": "3.26",
+  "cambios": "Consulta IA limpia historial, insumos sin presentación marcados, SINAVE solo su carpeta sin falso error, widget C con cifras, tabla compartida 48 autóctonos 4 foráneos y defunciones reales, animación con filtro por municipio, zoom al área y leyenda sobre el mapa",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "a5b22f4b679a9caedfb17f3887fad93ad13a6b18cd0b395548d2d52567eac962",
-  "tamano": 3373239
+  "sha256": "254e3df863d2b5d7a0a9a0fda6e455db0ccaf26c35da0c59e077a6d64035faa4",
+  "tamano": 3377335
 }
