@@ -1,8 +1,8 @@
 {
-  "versionCode": 64,
-  "versionName": "3.43",
-  "cambios": "Textos dentro de cuadros, animación sin empalmes, avisos centrados, guía de primera vez y carga por partes",
+  "versionCode": 65,
+  "versionName": "3.44",
+  "cambios": "Diseño clásico/nuevo, QR registro y descarga, respaldo configuración e indicador sincronización",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "8ff29e3928fa11c15857f61af51b62cf9aa0b055364e79d3d1eca8f62f66739a",
-  "tamano": 3410103
+  "sha256": "b15901a11dffe6bd9d1c0b67343f1fcf9d9642926e697b98e5ce06ad47a5681f",
+  "tamano": 3414199
 }
