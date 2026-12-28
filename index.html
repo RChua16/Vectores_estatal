@@ -6415,7 +6415,7 @@ function actualizarEncabezado() {
   var sub = estado.ajustes.verTodo ? 'Todo el estado (8 jurisdicciones)'
     : 'Jurisdicciones ' + estado.ajustes.jurs.join(' y ');
   var el = $('#subtitulo');
-  if (el) el.textContent = sub + ' · Año ' + anioActivo();
+  if (el) el.textContent = sub + ' · Año ' + anioActivo() + ' · ' + etiquetaRol() + (navigator.onLine === false ? ' · Sin internet' : '');
 }
 
 function hashPin(pin, sal) {
@@ -6554,7 +6554,7 @@ var estado = {
     driveOAuthClientId: DRIVE_OAUTH_CLIENT_ID_DEFAULT, driveOAuthConectado: false,
     driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '',
     tema: 'sistema', cuentaGoogle: { nombre: '', correo: '', foto: '' },
-    pinHash: '', pinSal: '', biometrico: false },
+    pinHash: '', pinSal: '', biometrico: false, rol: 'supervisor' },
   versionDatos: 0,
   catalogoAprendido: {}, 
   existencias: [],
@@ -10228,6 +10228,57 @@ function descargarReportePdf() {
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
 }
 
+
+
+var ROLES_CUENTA = [
+  ['jefe', 'Jefe / estatal', 'Todo el estado, indicadores y presentación'],
+  ['supervisor', 'Supervisor', 'Sus jurisdicciones y todas las secciones'],
+  ['tecnico', 'Técnico de campo', 'Su zona, pendientes y trabajo de campo']];
+function rolCuenta() {
+  return ROLES_CUENTA.some(function (r) { return r[0] === estado.ajustes.rol; })
+    ? estado.ajustes.rol : 'supervisor';
+}
+function etiquetaRol() {
+  return ROLES_CUENTA.filter(function (r) { return r[0] === rolCuenta(); })[0][1];
+}
+function seccionesPorRol() {
+  if (rolCuenta() !== 'tecnico') return SECCIONES;
+  var permitidas = ['inicio','casos','phmr','sinave','nebulizacion','rociado',
+    'larvario','entomologia','insumos','importar','ajustes'];
+  return SECCIONES.filter(function (s) { return permitidas.indexOf(s[0]) >= 0; });
+}
+function selectorRolHtml(id) {
+  return '<label><b>Tu rol en el tablero</b><select id="' + id + '">' +
+    ROLES_CUENTA.map(function (r) {
+      return '<option value="' + r[0] + '"' +
+        (rolCuenta() === r[0] ? ' selected' : '') + '>' + r[1] +
+        ' — ' + r[2] + '</option>';
+    }).join('') + '</select></label>';
+}
+function antiguedadDatos() {
+  var fechas = [];
+  Object.keys(estado.datos).forEach(function (tipo) {
+    Object.keys((estado.datos[tipo] || {}).anios || {}).forEach(function (a) {
+      var d = estado.datos[tipo].anios[a];
+      if (d.importado) fechas.push(d.importado);
+    });
+  });
+  fechas.sort();
+  return fechas.length ? fechas[fechas.length - 1] : null;
+}
+function bloqueSinInternet() {
+  var enLinea = navigator.onLine !== false;
+  var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
+  var cuando = ultima ? ultima.slice(0, 16).replace('T', ' ') : 'sin sincronizar aún';
+  return '<div class="' + (enLinea ? 'aviso' : 'alerta') + '"><b>' +
+    (enLinea ? 'Con conexión' : 'Sin internet: modo campo') + '.</b> ' +
+    (enLinea ? 'Puedes sincronizar las bases.' :
+      'Todo lo último sincronizado sigue disponible en este teléfono: ' +
+      'casos, PHMR, pendientes, mapas guardados e insumos.') +
+    ' Última actualización de datos: <b>' + esc(cuando) + '</b>. ' +
+    'Rol: <b>' + esc(etiquetaRol()) + '</b>.</div>';
+}
+
 function secInicio() {
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
@@ -10241,7 +10292,7 @@ function secInicio() {
     .filter(function (r) { return /pendiente/i.test(r.resultado); }).length;
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(90);
-  var html = '<h2>Inicio</h2>' + bloqueVistazo() +
+  var html = '<h2>Inicio</h2>' + bloqueSinInternet() + bloqueVistazo() +
     bloqueComparativa() + bloqueResumenSemanal() +
     bloqueComparativaAnioAnterior() + bloqueRutaDia() +
     '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
@@ -15054,6 +15105,7 @@ function secAjustes() {
     esc(nombrePerfil()) + '" placeholder="¿Qué supervisor eres?"></label>' +
     '<label>Correo de tu cuenta de Google<input id="correo-cuenta" type="email" value="' +
     esc(cuenta.correo || '') + '" placeholder="tu.cuenta@gmail.com"></label>' +
+    selectorRolHtml('rol-cuenta') +
     '<button class="btn" id="guardar-nombre">Guardar cuenta</button>' +
     (!esAndroid ? '<button class="btn-mini" data-ir="importar">' +
       'Conectar mi cuenta de Google</button>' : '') +
@@ -15245,7 +15297,7 @@ function render() {
   var conservar = _seccionRenderizada === estado.seccion;
   var pos = conservar ? capturarPosicion() : null;
   var nav = $('#nav');
-  nav.innerHTML = SECCIONES.map(function (s) {
+  nav.innerHTML = seccionesPorRol().map(function (s) {
     return '<button data-seccion="' + s[0] + '"' +
       (estado.seccion === s[0] ? ' class="activa"' : '') + '>' + s[1] + '</button>';
   }).join('');
@@ -15273,7 +15325,7 @@ function render() {
   requestAnimationFrame(function () {
     setTimeout(function () {
       if (seq !== _renderSeq) { clearTimeout(timer); return; }
-      var sec = SECCIONES.filter(function (x) { return x[0] === estado.seccion; })[0];
+      var sec = seccionesPorRol().filter(function (x) { return x[0] === estado.seccion; })[0] || seccionesPorRol()[0];
       var contenido = $('#contenido');
       
       contenido.classList.toggle('sin-animacion', conservar);
@@ -15428,6 +15480,7 @@ function enlazar() {
   var gn = $('#guardar-nombre');
   if (gn) gn.onclick = function () {
     estado.ajustes.nombreSupervisor = $('#nombre-supervisor').value.trim();
+    if ($('#rol-cuenta')) estado.ajustes.rol = $('#rol-cuenta').value;
     cuentaGoogle().nombre = estado.ajustes.nombreSupervisor;
     var correo = $('#correo-cuenta');
     if (correo) cuentaGoogle().correo = correo.value.trim();
@@ -15915,10 +15968,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.34';
+var VERSION_APP = '3.35';
 var NOVEDADES_APP = [
-  'Metas por jurisdicción en Indicadores: avance y faltante de nebulización, larvario y ovitrampas.',
-  'Reporte oficial en PDF desde Indicadores, con cifras agregadas y sin datos de pacientes.'];
+  'Modo sin internet reforzado: aviso en Inicio y antigüedad de los datos guardados en el teléfono.',
+  'Tablero por rol desde la creación de la cuenta: jefe, supervisor o técnico de campo.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
@@ -15951,7 +16004,7 @@ function mostrarBienvenida() {
     'tus jurisdicciones.</p>' +
     '<label><b>¿Qué supervisor eres?</b>' +
     '<input type="text" id="bv-nombre" placeholder="Tu nombre (opcional)" value="' +
-    esc(a.nombreSupervisor || '') + '"></label>' +
+    esc(a.nombreSupervisor || '') + '"></label>' + selectorRolHtml('bv-rol') +
     '<p><b>¿Cuáles son las jurisdicciones a tu cargo?</b></p>' +
     '<div class="jur-lista">' + C.JURISDICCIONES.map(function (j) {
       return '<label><input type="checkbox" class="bv-jur" value="' + j.id + '"' +
@@ -15971,6 +16024,7 @@ function mostrarBienvenida() {
     var sel = $$('.bv-jur').filter(function (c) { return c.checked; })
       .map(function (c) { return parseInt(c.value, 10); });
     estado.ajustes.nombreSupervisor = $('#bv-nombre').value.trim();
+    if ($('#bv-rol')) estado.ajustes.rol = $('#bv-rol').value;
     estado.ajustes.jurs = sel;
     estado.ajustes.verTodo = $('#bv-todas').checked || !sel.length;
     estado.ajustes.configurado = true;
@@ -15985,6 +16039,8 @@ function mostrarBienvenida() {
   };
 }
 
+window.addEventListener('online', function () { render(); });
+window.addEventListener('offline', function () { render(); });
 if (window.matchMedia)
   window.matchMedia('(prefers-color-scheme: dark)')
     .addEventListener('change', aplicarTema);
