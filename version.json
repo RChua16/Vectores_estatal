@@ -1,8 +1,8 @@
 {
-  "versionCode": 48,
-  "versionName": "3.27",
-  "cambios": "Presentaciones de insumos registradas (Clorpirifós tambo 208 L, Propoxur caja 32 sobres, Spinosad saco 20 kg, Alfacipermetrina caja 12 botes, Bti+Metopreno saco 18 kg, Temefos saco 15 kg) y franja de clima visible en PHMR en claro y oscuro",
+  "versionCode": 49,
+  "versionName": "3.28",
+  "cambios": "Filtro por municipio en mapa y animación de casos: al elegir municipio se filtran los casos, hace zoom y actualiza el conteo con leyenda sobre el mapa",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "1175ee823e8282b0bcb28b6f94df0542de619b6f94bc2d91baff7a20f2e101c1",
-  "tamano": 3377335
+  "sha256": "fcdc3781a0cf6c9f26368ed8819278466506c2fb9f711bd8a6396d8814a6f772",
+  "tamano": 3381431
 }
