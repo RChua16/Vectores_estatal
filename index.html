@@ -10108,6 +10108,126 @@ function bloqueRutaDia() {
         'el resto sigue en la lista.</span>' : '') + '</p></div>';
   return html;
 }
+
+
+function metasJurisdiccionDatos() {
+  var jurs = jursActivas() || C.JURISDICCIONES.map(function (j) { return j.id; });
+  var neb = regs('nebulizacion'), lar = regs('larvario');
+  var semOvi = datasetAnio('ovitrampas').maxSemana;
+  return jurs.map(function (j) {
+    var nj = neb.filter(function (r) { return r.jur === j; });
+    var lj = lar.filter(function (r) { return r.jur === j; });
+    var metaOv = (C.OVITRAMPAS_OFICIAL || []).filter(function (o) { return o.jur === j; })[0];
+    var ph = semOvi ? C.phmrResumen(regs('ovitrampas'), semOvi, [j], POLIGONOS) : null;
+    var pend = pendActual([j]);
+    function avance(hecho, meta) {
+      return { hecho: hecho || 0, meta: meta || 0,
+        pct: meta ? Math.min(999, hecho / meta * 100) : null,
+        faltan: Math.max(0, (meta || 0) - (hecho || 0)) };
+    }
+    return { jur: j, nombre: nombreJur(j),
+      nebulizacion: avance(C.suma(nj, 'haTrabajadas'), C.suma(nj, 'haProgramadas')),
+      larvario: avance(C.suma(lj, 'casasRevisadas'), C.suma(lj, 'casasProgramadas')),
+      ovitrampas: avance(ph ? ph.trampas : 0, metaOv ? metaOv.meta : 0),
+      phmr: ph && ph.manzanasRevisadas ? ph.phmr : null, semanaPhmr: semOvi,
+      rc72: pend.indicador72, pendientes: pend.pendientes.length,
+      vencidos: pend.vencidos.length };
+  });
+}
+function barraMeta(a, unidad) {
+  if (!a.meta) return 'sin meta en base';
+  var ancho = Math.max(0, Math.min(100, a.pct));
+  return '<div style="background:#e3ecec;border-radius:6px;height:10px;min-width:90px">' +
+    '<div style="background:#0e7c86;height:10px;border-radius:6px;width:' + ancho + '%"></div></div>' +
+    fmt(a.pct, 1) + ' % · ' + fmt(a.hecho) + ' de ' + fmt(a.meta) + ' ' + unidad +
+    (a.faltan ? ' · faltan ' + fmt(a.faltan) : ' · meta cumplida');
+}
+function bloqueMetasJurisdiccion() {
+  var filas = metasJurisdiccionDatos().map(function (m) {
+    return [esc(m.nombre), barraMeta(m.nebulizacion, 'ha'),
+      barraMeta(m.larvario, 'casas'), barraMeta(m.ovitrampas, 'trampas/sem'),
+      m.rc72 == null ? '—' : fmt(m.rc72, 1) + ' % (' + fmt(m.pendientes) +
+        ' pend., ' + fmt(m.vencidos) + ' vencidos)'];
+  });
+  return '<h3>Metas por jurisdicción: avance y faltante</h3>' +
+    '<p class="t-detalle">Nebulización contra hectáreas programadas, larvario ' +
+    'contra casas programadas y ovitrampas contra la meta semanal oficial. ' +
+    'RC es el indicador de rociado en 72 h; pendientes solo sin ningún reporte.</p>' +
+    tabla(['Jurisdicción', 'Nebulización (ha)', 'Control larvario (casas)',
+      'Ovitrampas (meta semanal)', 'Rociado ≤72 h'], filas) +
+    '<p><button class="btn" id="descargar-reporte-pdf">Descargar reporte oficial (PDF)</button></p>';
+}
+function lineasReporteOficial() {
+  var rep = reporteCasosActual(), metas = metasJurisdiccionDatos();
+  var lineas = ['VECTORES ESTATAL - NUEVO LEON',
+    'Reporte operativo oficial', 'Fecha: ' + C.fechaHoyLocal() +
+    '    Ano de datos: ' + anioActivo(),
+    'Responsable: ' + (nombrePerfil() || 'Supervisor de vectores'),
+    'Jurisdicciones: ' + (jursActivas() ? jursActivas().join(', ') : 'Todo el estado'),
+    '', 'CASOS DEL DIA (SINAVE)',
+    'Probables: ' + rep.probables + '   Confirmados autoctonos: ' +
+      rep.autoctonos + '   Confirmados foraneos: ' +
+      rep.foraneos + '   Defunciones: ' + rep.defunciones,
+    '', 'METAS POR JURISDICCION'];
+  metas.forEach(function (m) {
+    lineas.push(m.nombre + ': nebulizacion ' + Math.round(m.nebulizacion.hecho) +
+      '/' + Math.round(m.nebulizacion.meta) + ' ha (' +
+      (m.nebulizacion.pct == null ? '-' : m.nebulizacion.pct.toFixed(1)) +
+      '%), larvario ' + Math.round(m.larvario.hecho) + '/' +
+      Math.round(m.larvario.meta) + ' casas, PHMR ' +
+      (m.phmr == null ? '-' : m.phmr.toFixed(1)) + ' sem ' +
+      (m.semanaPhmr || '-') + ', pendientes RC ' + m.pendientes +
+      ' (' + m.vencidos + ' vencidos)');
+  });
+  lineas.push('', 'Sin datos personales de pacientes: solo cifras operativas agregadas.',
+    'Generado por Vectores Estatal.');
+  return lineas;
+}
+function generarPdfReporte(lineas) {
+  function limpio(s) {
+    return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\x20-\x7e]/g, '').replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+  var contenido = 'BT /F1 17 Tf 48 760 Td (' + limpio(lineas[0]) + ') Tj ' +
+    '/F1 12 Tf 0 -24 Td (' + limpio(lineas[1]) + ') Tj /F1 10 Tf';
+  lineas.slice(2).forEach(function (l) {
+    contenido += ' 0 -17 Td (' + limpio(l) + ') Tj';
+  });
+  contenido += ' ET';
+  var objetos = ['<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' +
+      '/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + contenido.length + ' >>\nstream\n' + contenido + '\nendstream'];
+  var pdf = '%PDF-1.4\n', offsets = [];
+  objetos.forEach(function (o, i) {
+    offsets.push(pdf.length);
+    pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n';
+  });
+  var xref = pdf.length;
+  pdf += 'xref\n0 ' + (objetos.length + 1) + '\n0000000000 65535 f \n';
+  offsets.forEach(function (o) {
+    pdf += ('0000000000' + o).slice(-10) + ' 00000 n \n';
+  });
+  pdf += 'trailer\n<< /Size ' + (objetos.length + 1) +
+    ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  return pdf;
+}
+function descargarReportePdf() {
+  var pdf = generarPdfReporte(lineasReporteOficial());
+  var nombre = 'Vectores-Estatal-Reporte-' + C.fechaHoyLocal() + '.pdf';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    alert(window.TableroNative.guardarArchivo(btoa(pdf), nombre, 'application/pdf'));
+    return;
+  }
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+  a.download = nombre; a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+}
+
 function secInicio() {
   if (!hayDatos()) return vacio('Bienvenido a Vectores Estatal. Importa tus bases de Excel o sincroniza la carpeta compartida y el tablero se calcula solo, filtrado a tus jurisdicciones.');
   var jurs = jursActivas();
@@ -14743,7 +14863,7 @@ function secIndicadores() {
     '<h3>Indicadores por jurisdicción</h3>' +
     tabla(['Jurisdicción', 'Probables', 'Confirmados', '% geo', 'RC ≤72 h',
       'Cob. neb.', 'Cob. larvario', 'ICP', 'Breteau', 'PHMR', 'Pools +/pend.'], filas) +
-    bloqueGeorreferenciacion() +
+    bloqueMetasJurisdiccion() + bloqueGeorreferenciacion() +
     bloqueIndicadoresNuevos() +
     bloqueComponentes() + bloqueRendimientos(true) + bloqueGuias();
   return html;
@@ -15194,6 +15314,8 @@ function enlazarNav() {
 }
 function enlazar() {
   aplicarModoCampo();
+  var btnPdf = $('#descargar-reporte-pdf');
+  if (btnPdf) btnPdf.onclick = descargarReportePdf;
   var btnCompartir = $('#compartir-resumen');
   if (btnCompartir) btnCompartir.onclick = compartirResumenDia;
   var btnPres = $('#abrir-presentacion');
@@ -15793,10 +15915,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.33';
+var VERSION_APP = '3.34';
 var NOVEDADES_APP = [
-  'Auditoría de calidad de datos en Importar: faltantes, duplicados, sin coordenadas e inconsistencias por base.',
-  'Comparativa con el año anterior en la misma semana epidemiológica, en Inicio.'];
+  'Metas por jurisdicción en Indicadores: avance y faltante de nebulización, larvario y ovitrampas.',
+  'Reporte oficial en PDF desde Indicadores, con cifras agregadas y sin datos de pacientes.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
