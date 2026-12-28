@@ -10275,6 +10275,11 @@ function selectorRolHtml(id, seleccionado) {
 
 
 var _solicitudesRegistro = [];
+
+var CORREO_APROBADOR_REGISTRO = 's6.drive.aedes@gmail.com';
+function esAprobadorRegistro(correo) {
+  return String(correo || cuentaGoogle().correo || '').trim().toLowerCase() === CORREO_APROBADOR_REGISTRO;
+}
 function correoRegistro() {
   return (cuentaGoogle().correo || registroCuenta().correo || '').trim().toLowerCase();
 }
@@ -10335,7 +10340,7 @@ function subirJsonRegistro(nombre, objeto) {
         headers: { 'Content-Type': 'multipart/related; boundary=' + limite }, body: cuerpo });
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status === 403
-        ? 'Tu cuenta no tiene permiso de edición en la carpeta autorizada; pide al jefe que te dé acceso de editor solo para registrarte/aprobar.'
+        ? 'Tu cuenta no tiene permiso de edición en la carpeta autorizada; pide a Ruben acceso de editor solo para registrarte.'
         : 'Drive rechazó el registro (HTTP ' + r.status + ').');
       return r.json();
     });
@@ -10362,24 +10367,15 @@ function sincronizarRegistro() {
     var solicitudes = {}, decisiones = {};
     (objetos || []).filter(Boolean).forEach(function (o) {
       if (o.tipo === 'solicitud' && o.correo) solicitudes[o.correo] = o;
-      if (o.tipo === 'decision' && o.correo) decisiones[o.correo] = o;
+      if (o.tipo === 'decision' && o.correo && esAprobadorRegistro(o.aprobadoPor)) decisiones[o.correo] = o;
     });
     _solicitudesRegistro = Object.keys(solicitudes).map(function (correo) {
       return { solicitud: solicitudes[correo], decision: decisiones[correo] || null }; });
     var correo = correoRegistro();
     if (correo && solicitudes[correo]) aplicarDecisionRegistro(solicitudes[correo], decisiones[correo]);
     var r = registroCuenta();
-    r.puedeAprobar = registroAprobado() && ['jefe','supervisor'].indexOf(r.rolAprobado) >= 0;
-    var revisarCapacidad = Promise.resolve();
-    if (tokenDriveOAuthVigente() && !r.puedeAprobar) {
-      revisarCapacidad = driveApiFetch('https://www.googleapis.com/drive/v3/files/' +
-        encodeURIComponent(carpeta) + '?fields=capabilities(canEdit)&supportsAllDrives=true')
-        .then(function (resp) { return resp.ok ? resp.json() : null; })
-        .then(function (f) { if (f && f.capabilities && f.capabilities.canEdit) r.puedeAprobar = true; })
-        .catch(function () {});
-    }
-    return revisarCapacidad.then(function () {
-      r.error = ''; return guardarAjustes().then(function () { return true; }); });
+    r.puedeAprobar = esAprobadorRegistro();
+    r.error = ''; return guardarAjustes().then(function () { return true; });
   }).catch(function (e) {
     registroCuenta().error = e.message || 'No se pudo revisar el registro.';
     return guardarAjustes().then(function () { return false; });
@@ -10405,8 +10401,8 @@ function enviarSolicitudRegistro(nombre, rol, jurs) {
 function decidirRegistro(correo, estadoDecision) {
   var par = _solicitudesRegistro.filter(function (x) { return x.solicitud.correo === correo; })[0];
   if (!par) return Promise.reject(new Error('Solicitud no encontrada; actualiza la lista.'));
-  if (!registroCuenta().puedeAprobar)
-    return Promise.reject(new Error('Solo un jefe/supervisor aprobado o editor de la carpeta puede aprobar.'));
+  if (!esAprobadorRegistro())
+    return Promise.reject(new Error('Solo la cuenta de trabajo de Ruben puede aprobar accesos.'));
   var decision = { tipo: 'decision', correo: correo, estado: estadoDecision,
     rolAprobado: par.solicitud.rolSolicitado, jurs: par.solicitud.jurs,
     solicitudActualizada: par.solicitud.actualizado,
@@ -10421,13 +10417,13 @@ function bloqueRegistro() {
     '. El rol está bloqueado; cambiarlo requiere nueva aprobación.</div>';
   return '<div class="alerta"><b>Acceso pendiente de aprobación.</b> ' +
     (r.estado === 'rechazado' ? 'Tu solicitud fue rechazada; corrige rol/jurisdicciones y envíala de nuevo en Ajustes.' :
-     r.estado === 'pendiente' ? 'Tu solicitud ya está enviada; un jefe o supervisor autorizado debe aprobarla. Mientras tanto solo ves Inicio, Importar y Ajustes.' :
-     'Completa tu registro con tu cuenta de Google en Ajustes y espera la aprobación del jefe. Mientras tanto solo ves Inicio, Importar y Ajustes.') +
+     r.estado === 'pendiente' ? 'Tu solicitud ya está enviada; la cuenta de trabajo de Ruben debe aprobarla. Mientras tanto solo ves Inicio, Importar y Ajustes.' :
+     'Completa tu registro con tu cuenta de Google en Ajustes y espera la aprobación de Ruben. Mientras tanto solo ves Inicio, Importar y Ajustes.') +
     (r.error ? '<br>' + esc(r.error) : '') + '</div>';
 }
 function bloqueAprobacionesRegistro() {
   var r = registroCuenta();
-  if (!r.puedeAprobar) return '';
+  if (!esAprobadorRegistro()) return '';
   var pendientes = _solicitudesRegistro.filter(function (x) {
     return !x.decision || x.decision.solicitudActualizada !== x.solicitud.actualizado; });
   return '<h3>Aprobaciones de registro</h3><div class="formulario">' +
@@ -15397,7 +15393,7 @@ function secAjustes() {
     bloqueRegistro() +
     '<p class="t-detalle">Registro con Google: el correo debe salir de tu cuenta conectada. ' +
     'La solicitud guarda solo nombre, correo, rol y jurisdicciones en la carpeta de bases ya autorizada; ' +
-    'un jefe/supervisor aprobado la aprueba. En Android el registro/aprobación se hace en la versión web ' +
+    'solo la cuenta de trabajo de Ruben la aprueba. En Android el registro/aprobación se hace en la versión web ' +
     'con Google y aquí se revisa el estado con la carpeta vinculada.</p>' +
     '<button class="btn" id="enviar-registro">Enviar solicitud / cambio de rol</button>' +
     '<button class="btn-mini" id="revisar-registro">Revisar registro</button>' +
@@ -15797,7 +15793,7 @@ function enlazar() {
     if (($('#ver-todo') || {}).checked) selReg = [];
     enviarSolicitudRegistro($('#nombre-supervisor').value.trim(),
       $('#rol-cuenta') ? $('#rol-cuenta').value : 'supervisor', selReg)
-      .then(function () { alert('Solicitud enviada; pendiente de aprobación del jefe.'); render(); })
+      .then(function () { alert('Solicitud enviada; pendiente de aprobación de Ruben.'); render(); })
       .catch(function (e) { alert(e.message); });
   };
   var btnRevisarRegistro = $('#revisar-registro');
@@ -16297,9 +16293,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.38';
+var VERSION_APP = '3.39';
 var NOVEDADES_APP = [
-  'Registro con cuenta de Google y aprobación del jefe: rol y jurisdicciones quedan bloqueados hasta aprobarse; cambiarlos requiere nueva aprobación.'];
+  'Solo la cuenta de trabajo de Ruben aprueba accesos: ningún jefe, supervisor o editor puede aprobar; decisiones de otras cuentas se ignoran.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
