@@ -1,8 +1,8 @@
 {
-  "versionCode": 51,
-  "versionName": "3.30",
-  "cambios": "Sin salto al elegir opciones, clima PHMR con iconos limpios sin franja de cuadros y descarga de gráficas en alta resolución sin etiquetas empalmadas",
+  "versionCode": 52,
+  "versionName": "3.31",
+  "cambios": "Modo presentación por jurisdicción para proyectar/compartir sin folios y resumen semanal automático compartible",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "0e704da6115c621420b14209862d939fe5c49e32c3781b0e87ef9cd74b29be33",
+  "sha256": "ee0f65120fc86ba733518de6a141f374f9b7b454e86d9ba26005ce826e15ff40",
   "tamano": 3385527
 }
