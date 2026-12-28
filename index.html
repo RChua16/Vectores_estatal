@@ -87,6 +87,8 @@ p{line-height:1.45}
 @keyframes aparecer{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes pulsoSuave{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
 main>*{animation:aparecer .45s ease both}
+/* v3.30: refresco de la misma sección sin animación de entrada */
+main.sin-animacion>*,main.sin-animacion .grafica-tarjeta{animation:none!important}
 .tarjeta{transition:transform .18s ease,box-shadow .18s ease}
 .tarjeta:active{transform:scale(.985)}
 #nav button{transition:background .2s ease,color .2s ease,transform .15s ease}
@@ -8521,9 +8523,29 @@ function gestosGrafica(canvas, total, onTap) {
   }, { passive: false });
 }
 
+
+function pasoEtiquetas(ctx, etiquetas, bw, fuente) {
+  ctx.font = fuente || '10px Inter, sans-serif';
+  var maxAncho = 0;
+  (etiquetas || []).forEach(function (e) {
+    var a = ctx.measureText(String(e)).width;
+    if (a > maxAncho) maxAncho = a;
+  });
+  return Math.max(1, Math.ceil((maxAncho + 9) / Math.max(bw, 1)));
+}
+
+function fuenteLeyenda(ctx, textos, ancho, base) {
+  var tam = base || 11;
+  ctx.font = tam + 'px Inter, sans-serif';
+  var total = 0;
+  textos.forEach(function (t) { total += 28 + ctx.measureText(t).width; });
+  if (total > ancho && total > 0)
+    tam = Math.max(8.5, tam * ancho / total);
+  return tam;
+}
 function barras(canvas, etiquetas, valores, color) {
   if (!canvas) return;
-  canvas._redibujar = function () { barras(canvas, etiquetas, valores, color); };
+  canvas._redibujar = function (destino) { barras(destino || canvas, etiquetas, valores, color); };
   gestosGrafica(canvas, Math.max(valores.length, 1), null);
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -8558,7 +8580,7 @@ function barras(canvas, etiquetas, valores, color) {
     var bh = alto * v / max * factor;
     ctx.fillRect(x + 1, arriba + alto - bh, Math.max(bw - 2, 1), bh);
     
-    if (bw >= 17 && v > 0) {
+    if (bw >= 21 && v > 0) {
       ctx.fillStyle = '#37474f'; ctx.font = 'bold 10px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(fmt(v, v < 10 && v % 1 ? 1 : 0), x + bw / 2,
@@ -8567,7 +8589,7 @@ function barras(canvas, etiquetas, valores, color) {
     }
   });
   ctx.fillStyle = '#5a6b72'; ctx.textAlign = 'center';
-  var paso = Math.max(1, Math.ceil(visibles / 12));
+  var paso = pasoEtiquetas(ctx, etiquetas, bw);
   etiquetas.forEach(function (e, i) {
     if (i % paso !== 0) return;
     var x = izq + (i - vista.inicio + 0.5) * bw;
@@ -8793,15 +8815,17 @@ function barrasTocable(id, etiquetas, valores, color, detalleFn) {
 
 function lineaPuntosTocable(id, etiquetas, valores, color, detalleFn) {
   var canvas = $('#' + id); if (!canvas) return;
-  function dibujar() {
+  function dibujar(destino) {
+    var canvasDibujo = destino || canvas;
     canvas._redibujar = dibujar;
+    canvasDibujo._redibujar = dibujar;
     var dpr = window.devicePixelRatio || 1;
-    var w = canvas.clientWidth, h = canvas.clientHeight;
+    var w = canvasDibujo.clientWidth, h = canvasDibujo.clientHeight;
     if (!w) return;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = w * dpr; canvas.height = h * dpr;
+    if (canvasDibujo.width !== Math.round(w * dpr) || canvasDibujo.height !== Math.round(h * dpr)) {
+      canvasDibujo.width = w * dpr; canvasDibujo.height = h * dpr;
     }
-    var ctx = canvas.getContext('2d');
+    var ctx = canvasDibujo.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     var izq = 38, der = 10, arriba = 18, abajo = 24;
@@ -8812,8 +8836,8 @@ function lineaPuntosTocable(id, etiquetas, valores, color, detalleFn) {
     vista.inicio = Math.max(0, Math.min(vista.inicio,
       Math.max(0, valores.length - visibles)));
     var bw = ancho / visibles;
-    canvas._pxUnidad = bw;
-    var factor = factorAnimacion(canvas);
+    canvasDibujo._pxUnidad = bw;
+    var factor = factorAnimacion(canvasDibujo);
     ctx.strokeStyle = '#b0bec5'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(izq, arriba);
     ctx.lineTo(izq, arriba + alto); ctx.lineTo(izq + ancho, arriba + alto);
@@ -8842,7 +8866,7 @@ function lineaPuntosTocable(id, etiquetas, valores, color, detalleFn) {
       }
     });
     ctx.fillStyle = '#5a6b72'; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
-    var paso = Math.max(1, Math.ceil(visibles / 12));
+    var paso = pasoEtiquetas(ctx, etiquetas, bw);
     etiquetas.forEach(function (e, i) {
       if (i % paso !== 0) return;
       var x = X(i);
@@ -8871,7 +8895,7 @@ var COLORES_GRAFICA = ['#0e7c86', '#c62828', '#558b2f', '#6a1b9a', '#ef6c00',
   '#1565c0', '#ad1457', '#00838f'];
 function barrasAgrupadas(canvas, etiquetas, series) {
   if (!canvas) return;
-  canvas._redibujar = function () { barrasAgrupadas(canvas, etiquetas, series); };
+  canvas._redibujar = function (destino) { barrasAgrupadas(destino || canvas, etiquetas, series); };
   gestosGrafica(canvas, Math.max(etiquetas.length, 1), canvas._onTapGrafica);
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -8901,7 +8925,9 @@ function barrasAgrupadas(canvas, etiquetas, series) {
   ctx.fillText(fmt(max, max < 10 ? 1 : 0), izq - 3, arriba + 8);
   ctx.fillText('0', izq - 3, arriba + alto);
   
-  ctx.textAlign = 'left'; ctx.font = '11px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.font = fuenteLeyenda(ctx, series.map(function (x) { return x.nombre; }),
+    ancho, 11) + 'px Inter, sans-serif';
   var lx = izq;
   series.forEach(function (s) {
     ctx.fillStyle = s.color; ctx.fillRect(lx, 4, 10, 10);
@@ -8923,7 +8949,7 @@ function barrasAgrupadas(canvas, etiquetas, series) {
       ctx.fillRect(x + 2 + si * bwSer, arriba + alto - bh,
         Math.max(bwSer - 1, 1), bh);
       
-      if (bwSer >= 16 && v > 0) {
+      if (bwSer >= 21 && v > 0) {
         ctx.fillStyle = '#37474f'; ctx.font = 'bold 10px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(fmt(v, v < 10 && v % 1 ? 1 : 0),
@@ -8934,7 +8960,7 @@ function barrasAgrupadas(canvas, etiquetas, series) {
   ctx.fillStyle = document.documentElement.getAttribute('data-tema') === 'oscuro'
     ? '#a7bcc0' : '#5a6b72';
   ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
-  var paso = Math.max(1, Math.ceil(visibles / 12));
+  var paso = pasoEtiquetas(ctx, etiquetas, bw);
   etiquetas.forEach(function (e, i) {
     if (i % paso !== 0) return;
     var x = izq + (i - vista.inicio + 0.5) * bw;
@@ -8944,7 +8970,7 @@ function barrasAgrupadas(canvas, etiquetas, series) {
 }
 function pastel(canvas, partes) {
   if (!canvas) return;
-  canvas._redibujar = function () { pastel(canvas, partes); };
+  canvas._redibujar = function (destino) { pastel(destino || canvas, partes); };
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w) return;
@@ -8983,7 +9009,10 @@ function pastel(canvas, partes) {
   ctx.fillText(fmt(total), cx, cy + 5);
   
   var lx = cx + radio + 18, ly = Math.max(18, cy - partes.length * 11);
-  ctx.textAlign = 'left'; ctx.font = '12.5px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.font = fuenteLeyenda(ctx, partes.map(function (x) {
+    return x.nombre + ': ' + fmt(x.valor) + ' (100.0 %)'; }),
+    Math.max(w - lx - 16, 60), 12.5) + 'px Inter, sans-serif';
   partes.forEach(function (p, i) {
     var y = ly + i * 22;
     ctx.fillStyle = p.color || COLORES_GRAFICA[i % COLORES_GRAFICA.length];
@@ -9014,28 +9043,88 @@ function factorAnimacion(canvas) {
   return 1 - Math.pow(1 - t, 3);
 }
 
+var _factorMapaHQ = 1;
+
+function lineasTextoHQ(ctx, texto, anchoMax) {
+  var palabras = String(texto || '').split(/\s+/).filter(Boolean);
+  var lineas = [], actual = '';
+  palabras.forEach(function (pal) {
+    var prueba = actual ? actual + ' ' + pal : pal;
+    if (actual && ctx.measureText(prueba).width > anchoMax) {
+      lineas.push(actual); actual = pal;
+    } else actual = prueba;
+  });
+  if (actual) lineas.push(actual);
+  return lineas.length ? lineas : [''];
+}
 function descargarImagenHQ(canvasId, titulo) {
   var origen = document.getElementById(canvasId);
   if (!origen) return;
-  var W = 1800;
-  var proporcion = origen.height && origen.width ? origen.height / origen.width : 0.55;
-  var H = Math.round(W * proporcion) + 230;
+  var anchoCss = origen.clientWidth || 360;
+  var altoCss = origen.clientHeight || Math.round(anchoCss * 0.6);
+  var lienzo = origen;
+  var temporal = null;
+  var temaPrevio = document.documentElement.getAttribute('data-tema');
+  if (origen._redibujar) {
+    var anchoHQ = Math.round(Math.max(1200,
+      Math.min(1600, anchoCss * 3.4)));
+    temporal = document.createElement('canvas');
+    temporal.id = canvasId; 
+    temporal.dataset.exportando = '1';
+    temporal._animHecha = true; 
+    temporal.style.cssText = 'position:fixed;left:-10000px;top:0;' +
+      'width:' + anchoHQ + 'px;height:' +
+      Math.round(anchoHQ * altoCss / anchoCss) + 'px;';
+    document.body.appendChild(temporal);
+    
+    document.documentElement.setAttribute('data-tema', 'claro');
+    _factorMapaHQ = anchoHQ / anchoCss;
+    try {
+      origen._redibujar(temporal);
+      if (temporal.width > 10 && temporal.height > 10) lienzo = temporal;
+    } catch (e) { lienzo = origen; }
+    _factorMapaHQ = 1;
+    if (temaPrevio) document.documentElement.setAttribute('data-tema', temaPrevio);
+  }
+  var W = 1800, margen = 56;
+  var proporcion = lienzo.height && lienzo.width
+    ? lienzo.height / lienzo.width : altoCss / anchoCss;
+  var anchoGrafica = W - margen * 2;
+  var altoGrafica = Math.round(anchoGrafica * proporcion);
   var c = document.createElement('canvas');
-  c.width = W; c.height = H;
   var ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#095a62'; ctx.fillRect(0, 0, W, 120);
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Inter, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('Vectores Estatal', 48, 58);
-  ctx.font = '30px Inter, sans-serif';
-  ctx.fillText(titulo, 48, 100);
-  ctx.drawImage(origen, 30, 145, W - 60, Math.round(W * proporcion) - 30);
-  ctx.fillStyle = '#5a6b72'; ctx.font = '27px Inter, sans-serif';
+  ctx.font = 'bold 46px Inter, sans-serif';
+  var lineasTitulo = lineasTextoHQ(ctx, titulo || canvasId, anchoGrafica);
+  var altoCabecera = 84 + lineasTitulo.length * 56 + 26;
   var sub = (estado.ajustes.verTodo ? 'Todo el estado'
     : 'Jurisdicciones ' + estado.ajustes.jurs.join(' y ')) +
     ' · Año ' + anioActivo() + ' · ' +
     new Date().toLocaleDateString('es-MX');
-  ctx.fillText(sub, 48, H - 38);
+  ctx.font = '29px Inter, sans-serif';
+  var lineasSub = lineasTextoHQ(ctx, sub, anchoGrafica);
+  var altoPie = 34 + lineasSub.length * 38;
+  c.width = W;
+  c.height = altoCabecera + altoGrafica + altoPie;
+  ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, c.height);
+  ctx.fillStyle = '#095a62'; ctx.fillRect(0, 0, W, altoCabecera);
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
+  ctx.font = 'bold 34px Inter, sans-serif';
+  ctx.fillText('Vectores Estatal', margen, 58);
+  ctx.font = 'bold 46px Inter, sans-serif';
+  lineasTitulo.forEach(function (linea, i) {
+    ctx.fillText(linea, margen, 128 + i * 56);
+  });
+  ctx.drawImage(lienzo, margen, altoCabecera, anchoGrafica, altoGrafica);
+  ctx.strokeStyle = '#d7e2e4'; ctx.lineWidth = 2;
+  ctx.strokeRect(margen, altoCabecera, anchoGrafica, altoGrafica);
+  ctx.fillStyle = '#5a6b72'; ctx.font = '29px Inter, sans-serif';
+  lineasSub.forEach(function (linea, i) {
+    ctx.fillText(linea, margen,
+      altoCabecera + altoGrafica + 52 + i * 38);
+  });
+  if (temporal && temporal.parentNode)
+    temporal.parentNode.removeChild(temporal);
   var nombre = 'vectores-' + canvasId + '-' +
     new Date().toISOString().slice(0, 10) + '.png';
   var dataUrl = c.toDataURL('image/png');
@@ -9812,9 +9901,10 @@ function dibujarTilesBase(ctx, X, Y, escala, w, h) {
   ctx.fillStyle = '#5a6b72'; ctx.font = '11px Inter, system-ui';
   ctx.fillText('© OpenStreetMap contributors', w - 162, h - 5);
 }
-function dibujarMapa() {
-  var canvas = $('#mapa');
+function dibujarMapa(destino) {
+  var canvas = destino || $('#mapa');
   if (!canvas) return;
+  if (!destino) canvas._redibujar = function (d) { dibujarMapa(d); };
   var jurs = jursActivas();
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -9841,11 +9931,11 @@ function dibujarMapa() {
   if (minLon > maxLon) { minLon = -101.2; maxLon = -99.8; minLat = 23.2; maxLat = 27.8; }
   var escala = Math.min(w / (maxLon - minLon), h / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
-  if (mapaEstado.escala) { escala = mapaEstado.escala; cx = mapaEstado.cx; cy = mapaEstado.cy; }
+  if (mapaEstado.escala) { escala = mapaEstado.escala * _factorMapaHQ; cx = mapaEstado.cx; cy = mapaEstado.cy; }
   function X(lon) { return w / 2 + (lon - cx) * escala; }
   function Y(lat) { return h / 2 - (lat - cy) * escala; }
   canvas._proj = { X: X, Y: Y, escala: escala, cx: cx, cy: cy, w: w, h: h };
-  var enlaceGM = $('#enlace-google-maps');
+  var enlaceGM = destino ? null : $('#enlace-google-maps');
   if (enlaceGM) {
     var zoomGM = Math.max(5, Math.min(18,
       Math.round(Math.log2(escala * 360 / 256))));
@@ -10788,13 +10878,14 @@ function bloqueMapaAcciones(clave, titulo, puntos, color, opciones) {
   }, 30);
   return html;
 }
-function dibujarMapaAcciones(clave, puntos, color, series) {
+function dibujarMapaAcciones(clave, puntos, color, series, destino) {
   series = series || [];
   var seriePorId = {};
   series.forEach(function (serie) { seriePorId[serie.id] = serie; });
-  var canvas = $('#mapa-acciones-' + clave);
+  var canvas = destino || $('#mapa-acciones-' + clave);
   if (!canvas) return;
-  canvas._redibujar = function () { dibujarMapaAcciones(clave, puntos, color, series); };
+  if (!destino) canvas._redibujar = function (d) {
+    dibujarMapaAcciones(clave, puntos, color, series, d); };
   var jurs = jursActivas();
   var f = filtroAcciones[clave] || {};
   var dpr = window.devicePixelRatio || 1;
@@ -10817,7 +10908,7 @@ function dibujarMapaAcciones(clave, puntos, color, series) {
   var escala = Math.min(w / (maxLon - minLon), h / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
   estadoCapasMapa(f);
-  if (f.escala) { escala = f.escala; cx = f.cx; cy = f.cy; }
+  if (f.escala) { escala = f.escala * _factorMapaHQ; cx = f.cx; cy = f.cy; }
   function X(lon) { return w / 2 + (lon - cx) * escala; }
   function Y(lat) { return h / 2 - (lat - cy) * escala; }
   canvas._proj = { escala: escala, cx: cx, cy: cy, w: w, h: h };
@@ -12789,10 +12880,11 @@ function mostrarDetalleClima(serie, climaSemanas, sem) {
     'Temperatura media: <b>' + (c.temp == null ? '—' : fmt(c.temp, 1) + ' °C') + '</b>' +
     ' · Lluvia: <b>' + (c.lluvia == null ? '—' : fmt(c.lluvia, 1) + ' mm') + '</b></div>';
 }
-function dibujarGraficaClima(serie, climaSemanas) {
-  var canvas = $('#g-clima');
+function dibujarGraficaClima(serie, climaSemanas, destino) {
+  var canvas = destino || $('#g-clima');
   if (!canvas) return;
-  canvas._redibujar = function () { dibujarGraficaClima(serie, climaSemanas); };
+  if (!destino) canvas._redibujar = function (d) {
+    dibujarGraficaClima(serie, climaSemanas, d); };
   gestosGrafica(canvas, 52, function (clientX) {
     var rect = canvas.getBoundingClientRect();
     var vista = vistaGrafica(canvas.id);
@@ -13018,7 +13110,7 @@ function localidadesDistintas(registros, anio, trim) {
 }
 function comboPHMR(canvas, filas) {
   if (!canvas) return;
-  canvas._redibujar = function () { comboPHMR(canvas, filas); };
+  canvas._redibujar = function (destino) { comboPHMR(destino || canvas, filas); };
   gestosGrafica(canvas, Math.max(filas.length, 1), canvas._onTapGrafica);
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -13029,7 +13121,7 @@ function comboPHMR(canvas, filas) {
   var ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  var izq = 38, der = 38, arriba = 26, abajo = 42;
+  var izq = 38, der = 38, arriba = 26, abajo = 60;
   var ancho = w - izq - der, alto = h - arriba - abajo;
   var maxPHMR = 1, maxCasos = 1;
   filas.forEach(function (f) {
@@ -13055,8 +13147,10 @@ function comboPHMR(canvas, filas) {
   ctx.fillText(fmt(maxCasos), izq + ancho + 4, arriba + 8);
   ctx.fillText('0', izq + ancho + 4, arriba + alto);
   
-  ctx.textAlign = 'left'; ctx.font = '11px Inter, sans-serif';
+  ctx.textAlign = 'left';
   var ley = [['PHMR', '#1565c0'], ['Probables', '#2e7d32'], ['Confirmados', '#c62828']];
+  ctx.font = fuenteLeyenda(ctx, ley.map(function (l) { return l[0]; }),
+    ancho, 11) + 'px Inter, sans-serif';
   var lx = izq;
   ley.forEach(function (l) {
     ctx.fillStyle = l[1]; ctx.fillRect(lx, 5, 10, 10);
@@ -13072,7 +13166,7 @@ function comboPHMR(canvas, filas) {
       var bh = alto * f.phmr / maxPHMR * factor;
       ctx.fillStyle = '#1565c0';
       ctx.fillRect(x + 1, arriba + alto - bh, Math.max(bw - 2, 1), bh);
-      if (bw >= 20) {
+      if (bw >= 23) {
         ctx.fillStyle = colorTextoGrafica();
         ctx.font = 'bold 9.5px Inter, sans-serif';
         ctx.textAlign = 'center';
@@ -13083,27 +13177,35 @@ function comboPHMR(canvas, filas) {
   
   var oscuroGrafica =
     document.documentElement.getAttribute('data-tema') === 'oscuro';
-  var coloresClima = { 'lluvia-fuerte': '#1565c0', 'lluvia': '#42a5f5',
-    'frio': '#00acc1', 'sol': '#f9a825' };
-  ctx.fillStyle = oscuroGrafica ? '#1a3036' : '#eef5f5';
-  ctx.fillRect(izq, h - 40, ancho, 15);
-  ctx.strokeStyle = oscuroGrafica ? '#2a444b' : '#d7e2e4';
-  ctx.strokeRect(izq, h - 40, ancho, 15);
-  ctx.fillStyle = oscuroGrafica ? '#a7bcc0' : '#5a6b72';
+  var iconosClima = { 'lluvia-fuerte': '🌧️', 'lluvia': '🌦️',
+    'frio': '❄️', 'nublado': '☁️', 'sol': '☀️' };
+  var pasoClima = Math.max(1, Math.ceil(58 / Math.max(bw, 1)));
+  var yClima = h - 24;
   ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText('Clima', izq - 3, h - 29);
+  ctx.fillStyle = oscuroGrafica ? '#a7bcc0' : '#5a6b72';
+  ctx.fillText('Clima', izq - 3, yClima + 3);
   filas.forEach(function (f, i) {
-    if (!f.climaTipo) return;
-    var x = izq + (i - vista.inicio) * bw;
-    if (x + bw < izq || x > izq + ancho) return;
-    ctx.fillStyle = coloresClima[f.climaTipo] || '#90a4ae';
-    ctx.fillRect(Math.max(x, izq) + 0.5, h - 38,
-      Math.max(Math.min(bw, izq + ancho - x) - 1, 1), 11);
-    if (bw >= 13 && f.clima) {
-      ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = colorTextoGrafica();
-      ctx.fillText(f.clima, x + bw / 2, h - 28);
-    }
+    if (!f.climaTipo || i % pasoClima !== 0) return;
+    var x = izq + (i - vista.inicio + 0.5) * bw;
+    if (x < izq + 24 || x > izq + ancho - 24) return;
+    var dato = (f.climaTipo === 'lluvia' || f.climaTipo === 'lluvia-fuerte')
+      && f.lluvia != null ? fmt(f.lluvia, 0) + ' mm'
+      : f.temp != null ? fmt(f.temp, 0) + '°' : '';
+    var texto = (iconosClima[f.climaTipo] || '☁️') +
+      (dato ? ' ' + dato : '');
+    ctx.font = '600 10.5px Inter, sans-serif';
+    var anchoPastilla = Math.min(ctx.measureText(texto).width + 16, 72);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - anchoPastilla / 2, yClima - 11,
+      anchoPastilla, 20, 10);
+    else ctx.rect(x - anchoPastilla / 2, yClima - 11, anchoPastilla, 20);
+    ctx.fillStyle = oscuroGrafica ? '#1a3036' : '#eef5f5';
+    ctx.fill();
+    ctx.strokeStyle = oscuroGrafica ? '#2a444b' : '#d7e2e4';
+    ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = oscuroGrafica ? '#e8f2f3' : '#17323a';
+    ctx.textAlign = 'center';
+    ctx.fillText(texto, x, yClima + 3.5);
   });
   [['probables', '#2e7d32'], ['confirmados', '#c62828']].forEach(function (serie) {
     ctx.strokeStyle = serie[1]; ctx.lineWidth = 2.2; ctx.beginPath();
@@ -13123,17 +13225,19 @@ function comboPHMR(canvas, filas) {
   });
   ctx.fillStyle = oscuroGrafica ? '#a7bcc0' : '#5a6b72';
   ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
-  var paso = Math.max(1, Math.ceil(visibles / 12));
+  var paso = pasoEtiquetas(ctx,
+    filas.map(function (f) { return f.etiqueta; }), bw);
   filas.forEach(function (f, i) {
     if (i % paso !== 0) return;
     var x = izq + (i - vista.inicio + 0.5) * bw;
-    if (x >= izq && x <= izq + ancho) ctx.fillText(f.etiqueta, x, h - 7);
+    if (x >= izq && x <= izq + ancho)
+      ctx.fillText(f.etiqueta, x, arriba + alto + 16);
   });
   ctx.restore();
 }
 function barrasApiladasPct(canvas, filas) {
   if (!canvas) return;
-  canvas._redibujar = function () { barrasApiladasPct(canvas, filas); };
+  canvas._redibujar = function (destino) { barrasApiladasPct(destino || canvas, filas); };
   gestosGrafica(canvas, Math.max(filas.length, 1), canvas._onTapGrafica);
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -13199,10 +13303,12 @@ function bloqueComportamientoOvitrampas() {
     });
     g.temp = temps.length ? temps.reduce(function (a, b) { return a + b; }, 0) / temps.length : null;
     g.lluvia = lluvias.length ? lluvias.reduce(function (a, b) { return a + b; }, 0) : null;
-    g.clima = g.lluvia == null ? '' : g.lluvia >= 20 ? '🌧️' : g.lluvia >= 5 ? '🌦️'
-      : (g.temp != null && g.temp < 15 ? '❄️' : '☀️');
     g.climaTipo = g.lluvia == null ? '' : g.lluvia >= 20 ? 'lluvia-fuerte'
-      : g.lluvia >= 5 ? 'lluvia' : (g.temp != null && g.temp < 15 ? 'frio' : 'sol');
+      : g.lluvia >= 5 ? 'lluvia'
+      : (g.temp != null && g.temp < 15 ? 'frio'
+        : (g.temp != null && g.temp < 21 ? 'nublado' : 'sol'));
+    g.clima = { 'lluvia-fuerte': '🌧️', 'lluvia': '🌦️', 'frio': '❄️',
+      'nublado': '☁️', 'sol': '☀️' }[g.climaTipo] || '';
   });
   var html = tarjetaGraficaPeriodo('Comportamiento ovitrampas: PHMR vs acciones',
     'g-of-phmr', 'phmr', false,
@@ -13586,8 +13692,8 @@ function puntosGeorrefFiltrados() {
 }
 function dibujarGraficaGeorref(canvas, filas, anio) {
   if (!canvas) return;
-  canvas._redibujar = function () {
-    dibujarGraficaGeorref(canvas, filas, anio); };
+  canvas._redibujar = function (destino) {
+    dibujarGraficaGeorref(destino || canvas, filas, anio); };
   var dpr = window.devicePixelRatio || 1;
   var w = canvas.clientWidth, h = canvas.clientHeight || 300;
   if (!w) return;
@@ -13640,10 +13746,10 @@ function dibujarGraficaGeorref(canvas, filas, anio) {
   ctx.fillStyle = '#111111'; ctx.fillText('NO', lx + 17, ly + 22);
   ctx.textAlign = 'left';
 }
-function dibujarMapaGeorref() {
-  var canvas = $('#mapa-georref');
+function dibujarMapaGeorref(destino) {
+  var canvas = destino || $('#mapa-georref');
   if (!canvas) return;
-  canvas._redibujar = dibujarMapaGeorref;
+  if (!destino) canvas._redibujar = function (d) { dibujarMapaGeorref(d); };
   var puntos = puntosGeorrefFiltrados();
   var jurs = jursActivas();
   var dpr = window.devicePixelRatio || 1;
@@ -13682,7 +13788,8 @@ function dibujarMapaGeorref() {
   var escala = Math.min(w / (maxLon - minLon), h / (maxLat - minLat)) * 0.96;
   var cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
   if (filtroGeorref.escala) {
-    escala = filtroGeorref.escala; cx = filtroGeorref.cx; cy = filtroGeorref.cy;
+    escala = filtroGeorref.escala * _factorMapaHQ;
+    cx = filtroGeorref.cx; cy = filtroGeorref.cy;
   }
   function X(lon) { return w / 2 + (lon - cx) * escala; }
   function Y(lat) { return h / 2 - (lat - cy) * escala; }
@@ -14425,8 +14532,71 @@ var SECCIONES = [
 ];
 var cacheSecciones = {};
 var _renderSeq = 0;
+var _seccionRenderizada = null;
+
+function selectorEstable(el) {
+  if (!el || el === document.body) return null;
+  if (el.id) return '#' + el.id;
+  var partes = [el.tagName.toLowerCase()];
+  var attrs = ['data-seccion', 'data-ind-periodo', 'data-graf-periodo',
+    'data-trim-ind', 'data-filtro-insecticida', 'data-filtro-accion',
+    'data-acumulado-accion', 'data-semana-accion', 'data-serie-accion',
+    'data-sincubrir-accion', 'data-capa-mapa', 'data-filtro-georref',
+    'data-tema', 'data-ir', 'data-rend-semana', 'data-descargar-grafica',
+    'data-consulta-sugerida', 'data-reset-grafica'];
+  var alguno = false;
+  attrs.forEach(function (a) {
+    if (el.getAttribute && el.getAttribute(a) != null) {
+      partes.push('[' + a + '="' +
+        String(el.getAttribute(a)).replace(/"/g, '\\"') + '"]');
+      alguno = true;
+    }
+  });
+  if (el.classList && el.classList.contains('jur-check')) {
+    partes.push('.jur-check[value="' + el.value + '"]'); alguno = true;
+  }
+  return alguno ? partes.join('') : null;
+}
+function capturarPosicion() {
+  var activo = document.activeElement;
+  var pos = { scrollY: window.scrollY || 0,
+    selector: selectorEstable(activo), anclaY: null,
+    navX: ($('#nav') || {}).scrollLeft || 0,
+    tablas: $$('.tabla-wrap').map(function (t) { return t.scrollLeft; }),
+    abiertos: $$('details.desplegable').map(function (d) { return d.open; }) };
+  if (activo && activo.getBoundingClientRect && pos.selector)
+    pos.anclaY = activo.getBoundingClientRect().top;
+  return pos;
+}
+function restaurarPosicion(pos) {
+  if (!pos) return;
+  var nav = $('#nav');
+  if (nav) nav.scrollLeft = pos.navX;
+  $$('.tabla-wrap').forEach(function (t, i) {
+    if (pos.tablas[i]) t.scrollLeft = pos.tablas[i];
+  });
+  $$('details.desplegable').forEach(function (d, i) {
+    if (pos.abiertos[i]) d.open = true;
+  });
+  var el = pos.selector ? document.querySelector(pos.selector) : null;
+  var destinoY = pos.scrollY;
+  if (el && pos.anclaY != null) {
+    var rect = el.getBoundingClientRect();
+    destinoY = Math.max(0, (window.scrollY || 0) + rect.top - pos.anclaY);
+  }
+  window.scrollTo(0, destinoY);
+  if (el && el.focus && document.activeElement !== el) {
+    try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    
+    if (Math.abs((window.scrollY || 0) - destinoY) > 2)
+      window.scrollTo(0, destinoY);
+  }
+  return destinoY;
+}
 function render() {
   var seq = ++_renderSeq;
+  var conservar = _seccionRenderizada === estado.seccion;
+  var pos = conservar ? capturarPosicion() : null;
   var nav = $('#nav');
   nav.innerHTML = SECCIONES.map(function (s) {
     return '<button data-seccion="' + s[0] + '"' +
@@ -14457,11 +14627,25 @@ function render() {
     setTimeout(function () {
       if (seq !== _renderSeq) { clearTimeout(timer); return; }
       var sec = SECCIONES.filter(function (x) { return x[0] === estado.seccion; })[0];
-      $('#contenido').innerHTML = sec[2]();
+      var contenido = $('#contenido');
+      
+      contenido.classList.toggle('sin-animacion', conservar);
+      contenido.innerHTML = sec[2]();
       enlazar();
       clearTimeout(timer);
       ocultarCargando();
-      window.scrollTo(0, 0);
+      _seccionRenderizada = estado.seccion;
+      if (conservar) {
+        var y = restaurarPosicion(pos);
+        
+        setTimeout(function () {
+          if (seq === _renderSeq &&
+              Math.abs((window.scrollY || 0) - y) <= 2)
+            restaurarPosicion(pos);
+        }, 90);
+      } else {
+        window.scrollTo(0, 0);
+      }
     }, 0);
   });
 }
@@ -15055,15 +15239,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.29';
+var VERSION_APP = '3.30';
 var NOVEDADES_APP = [
-  'Nombres de municipio sin «NVO LEON» en selector, leyenda y animación.',
-  'Al elegir un municipio, solo él va pintado y los demás en gris.',
-  'Mapa, animación y GIF descargado con el mismo estilo.',
-  'Título de la animación completo y leyenda compacta que no tapa casos.',
-  'Puedes dejar solo «Todas las jurisdicciones» sin ninguna propia.',
-  'Ajustes > Notificaciones más resumido.',
-  'La notificación de versión nueva ya no describe mejoras: se ven aquí, una sola vez.'];
+  'Al elegir opciones (periodo, semana, municipio, jurisdicción, tema) la vista ya no salta ni se reinicia: se queda donde estabas.',
+  'Clima de la gráfica PHMR sin franja de cuadros: iconos de sol, nube, lluvia y frío con temperatura o lluvia, sin empalmarse.',
+  'Descarga de gráficas presentable: se re-dibuja en alta resolución con tu misma vista y zoom, título y leyenda completos y etiquetas sin traslape.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
