@@ -1,8 +1,8 @@
 {
-  "versionCode": 54,
-  "versionName": "3.33",
-  "cambios": "Auditoría de calidad de datos por base y comparativa con el año anterior en la misma semana",
+  "versionCode": 55,
+  "versionName": "3.34",
+  "cambios": "Metas por jurisdicción y reporte oficial en PDF",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "0c406ac4a5f70c01ae350bf333249d6823cee51b5abc0d13ccfbea9b118966be",
-  "tamano": 3389623
+  "sha256": "ae57620140b84593b6783c052e9dd3a9a049acd89f2082b3ba38d5d4d4739c90",
+  "tamano": 3393719
 }
