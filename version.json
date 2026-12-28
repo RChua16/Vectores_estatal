@@ -1,8 +1,8 @@
 {
   "versionCode": 58,
   "versionName": "3.37",
-  "cambios": "Consulta IA abre al instante",
+  "cambios": "Consulta IA abre al instante y aviso de versión sin abrir la app",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "f88e594d1502dc049d559617830feceb81661a631d5883ed17153de563a064f5",
-  "tamano": 3393719
+  "sha256": "d445932909b71dc717d021af66dced1ff10ef6308ae47df68df3302edd3018ee",
+  "tamano": 3397815
 }
