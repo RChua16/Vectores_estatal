@@ -6713,6 +6713,157 @@ function registrarCambioBase(tipo, anio, archivo, antes, despues) {
   kvSet('historialBases', estado.historialBases)
     .catch(function () {  });
 }
+
+var CAMPOS_CLAVE_BASE = {
+  dengue: ['folio', 'jur', 'sem', 'municipio'],
+  sinaveDengue: ['folio', 'jur', 'sem', 'municipio'],
+  zika: ['folio', 'jur', 'sem'], chikungunya: ['folio', 'jur', 'sem'],
+  casosGeo: ['folio', 'lon', 'lat'],
+  ovitrampas: ['clave'],
+  nebulizacion: ['jur'], rc: ['folio'], ri: ['jur'],
+  larvario: ['jur'], entomologico: ['jur'],
+  entomovirologia: ['jur'], existencias: ['producto']
+};
+var LLAVE_BASE = {
+  dengue: 'folio', sinaveDengue: 'folio', zika: 'folio',
+  chikungunya: 'folio', casosGeo: 'folio', ovitrampas: 'clave'
+};
+function auditarBase(tipo, registros) {
+  var lista = registros || [];
+  var campos = CAMPOS_CLAVE_BASE[tipo] || ['jur'];
+  var faltantes = {};
+  campos.forEach(function (c) { faltantes[c] = 0; });
+  var llave = LLAVE_BASE[tipo];
+  var vistos = {}, duplicados = 0, sinCoord = 0, inconsistencias = 0;
+  lista.forEach(function (r) {
+    campos.forEach(function (c) {
+      if (r[c] == null || r[c] === '') faltantes[c]++;
+    });
+    if (llave && r[llave]) {
+      if (vistos[r[llave]]) duplicados++;
+      vistos[r[llave]] = true;
+    }
+    if (('lon' in r || 'lat' in r || tipo === 'casosGeo' ||
+        tipo === 'ovitrampas') && (r.lon == null || r.lat == null))
+      sinCoord++;
+    var mal = false;
+    if (r.sem != null && (r.sem < 1 || r.sem > 53)) mal = true;
+    if (r.jur != null && (r.jur < 1 || r.jur > 8) &&
+        !(r.edoRes != null && r.edoRes !== 19)) mal = true;
+    ['haTrabajadas', 'haProgramadas', 'casas', 'casasTrabajadas',
+     'casasRevisadas', 'habitantes'].forEach(function (c) {
+      if (r[c] != null && r[c] < 0) mal = true;
+    });
+    if (mal) inconsistencias++;
+  });
+  var totalFaltantes = Object.keys(faltantes).reduce(function (a, c) {
+    return a + faltantes[c]; }, 0);
+  return { tipo: tipo, registros: lista.length, faltantes: faltantes,
+    totalFaltantes: totalFaltantes, duplicados: duplicados,
+    sinCoordenadas: sinCoord, inconsistencias: inconsistencias,
+    problemas: totalFaltantes + duplicados + sinCoord + inconsistencias };
+}
+function bloqueAuditoriaCalidad() {
+  var filas = [];
+  Object.keys(estado.datos).sort().forEach(function (t) {
+    var anios = Object.keys((estado.datos[t] || {}).anios || {})
+      .map(Number).sort(function (a, b) { return b - a; });
+    if (!anios.length) return;
+    var a = auditarBase(t, regs(t, anios[0]));
+    var detalleFalt = Object.keys(a.faltantes)
+      .filter(function (c) { return a.faltantes[c] > 0; })
+      .map(function (c) { return c + ': ' + fmt(a.faltantes[c]); })
+      .join(' · ') || '—';
+    filas.push([esc(NOMBRES_TIPO[t] || t) + ' ' + anios[0],
+      fmt(a.registros), detalleFalt, fmt(a.duplicados),
+      fmt(a.sinCoordenadas), fmt(a.inconsistencias),
+      a.problemas ? '<b class="naranja">' + fmt(a.problemas) + '</b>'
+        : '<b class="ok">sin problemas</b>']);
+  });
+  if (!filas.length) return '';
+  return '<h3>Auditoría de calidad de datos</h3>' +
+    '<p class="t-detalle">Por base (año más reciente guardado): ' +
+    'faltantes en campos clave, duplicados por folio/clave, sin ' +
+    'coordenadas e inconsistencias (semana o jurisdicción fuera ' +
+    'de rango, valores negativos). Solo conteos.</p>' +
+    tabla(['Base', 'Registros', 'Faltantes', 'Duplicados',
+      'Sin coordenadas', 'Inconsistencias', 'Total'],
+      filas);
+}
+
+function comparativaMismaSemanaDatos(actual, anterior, semana) {
+  function enSemana(lista, sem) {
+    return (lista || []).filter(function (r) {
+      return C.semanaDeRegistro(r) === sem; });
+  }
+  function hastaSemana(lista, sem) {
+    return (lista || []).filter(function (r) {
+      var s = C.semanaDeRegistro(r); return s != null && s <= sem; });
+  }
+  function suma(lista, campo) {
+    return (lista || []).reduce(function (a, r) {
+      return a + (r[campo] || 0); }, 0);
+  }
+  var filas = [
+    { etiqueta: 'Casos probables de la semana',
+      actual: enSemana(actual.dengue, semana).length,
+      anterior: enSemana(anterior.dengue, semana).length },
+    { etiqueta: 'Confirmados de la semana',
+      actual: enSemana(actual.dengue, semana)
+        .filter(C.esConfirmadoFinal).length,
+      anterior: enSemana(anterior.dengue, semana)
+        .filter(C.esConfirmadoFinal).length },
+    { etiqueta: 'Casos acumulados hasta la semana',
+      actual: hastaSemana(actual.dengue, semana).length,
+      anterior: hastaSemana(anterior.dengue, semana).length },
+    { etiqueta: 'PHMR de la semana', decimales: 1,
+      actual: actual.phmr, anterior: anterior.phmr },
+    { etiqueta: 'Hectáreas nebulizadas acumuladas',
+      actual: Math.round(suma(hastaSemana(actual.nebulizacion, semana),
+        'haTrabajadas')),
+      anterior: Math.round(suma(hastaSemana(anterior.nebulizacion, semana),
+        'haTrabajadas')) }
+  ];
+  filas.forEach(function (f) {
+    f.diferencia = (f.actual == null || f.anterior == null) ? '—'
+      : !f.anterior ? (f.actual ? 'sin base el año anterior' : 'igual')
+      : ((f.actual - f.anterior) / f.anterior * 100 >= 0 ? '+' : '') +
+        fmt((f.actual - f.anterior) / f.anterior * 100, 1) + ' %';
+  });
+  return filas;
+}
+function bloqueComparativaAnioAnterior() {
+  var anio = anioActivo(), previo = anio - 1;
+  var jurs = jursActivas();
+  var dengue = C.filtrar(regs('dengue', anio), jurs);
+  var semana = C.semanaActual(dengue);
+  if (!semana) return '';
+  var html = '<h3>Comparativa con ' + previo +
+    ' · misma semana ' + semana + '</h3>';
+  if (aniosDisponibles().indexOf(previo) < 0)
+    return html + '<p class="t-detalle">No hay bases de ' + previo +
+      ' guardadas. Importa o sincroniza las bases de ese año y la ' +
+      'comparativa de la misma semana se genera sola.</p>';
+  function phmrDe(a) {
+    return regs('ovitrampas', a).length
+      ? C.phmrResumen(regs('ovitrampas', a), semana, jurs, POLIGONOS).phmr
+      : null;
+  }
+  var filas = comparativaMismaSemanaDatos(
+    { dengue: dengue, nebulizacion: C.filtrar(regs('nebulizacion', anio), jurs),
+      phmr: phmrDe(anio) },
+    { dengue: C.filtrar(regs('dengue', previo), jurs),
+      nebulizacion: C.filtrar(regs('nebulizacion', previo), jurs),
+      phmr: phmrDe(previo) }, semana);
+  return html + tabla(['Indicador', 'Semana ' + semana + ' de ' + anio,
+    'Semana ' + semana + ' de ' + previo, 'Diferencia'],
+    filas.map(function (f) {
+      return [esc(f.etiqueta),
+        '<b>' + (f.actual == null ? '—' : fmt(f.actual, f.decimales || 0)) + '</b>',
+        f.anterior == null ? '—' : fmt(f.anterior, f.decimales || 0),
+        esc(f.diferencia)];
+    }));
+}
 function bloqueHistorialBases(limite) {
   var lista = (estado.historialBases || []).slice(0, limite || 30);
   var html = '<h3>Historial de cambios de bases</h3>';
@@ -9971,7 +10122,8 @@ function secInicio() {
   var hoy = new Date().toISOString().slice(0, 10);
   var alertas = alertasActuales(90);
   var html = '<h2>Inicio</h2>' + bloqueVistazo() +
-    bloqueComparativa() + bloqueResumenSemanal() + bloqueRutaDia() +
+    bloqueComparativa() + bloqueResumenSemanal() +
+    bloqueComparativaAnioAnterior() + bloqueRutaDia() +
     '<h3>El año en tus jurisdicciones</h3><div class="rejilla">' +
     tarjeta('Casos del año', fmt(dengue.length), 'Semana ' + (sem || '—') + ': ' + fmt(casosSem) + ' casos') +
     tarjeta('Hectáreas trabajadas', fmt(haT), 'de ' + fmt(haP) + ' programadas (' + fmt(pct(haT, haP), 1) + ' %)') +
@@ -14760,7 +14912,7 @@ function secImportar() {
       ? '<p class="alerta">Último intento automático: ' +
         esc(estado.ajustes.driveUltimoError) + '</p>' : '') +
     '</div><div id="drive-salida"></div>');
-  return html + bloqueHistorialBases(30);
+  return html + bloqueHistorialBases(30) + bloqueAuditoriaCalidad();
 }
 
 function secAjustes() {
@@ -15641,10 +15793,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.32';
+var VERSION_APP = '3.33';
 var NOVEDADES_APP = [
-  'Historial de cambios de bases en Importar: qué base cambió al sincronizar o importar, fecha, archivo y registros antes y después.',
-  'Ruta de campo por cercanía solo al pedirla con su botón: ordena pendientes desde tu ubicación o un punto elegido; nunca se calcula sola.'];
+  'Auditoría de calidad de datos en Importar: faltantes, duplicados, sin coordenadas e inconsistencias por base.',
+  'Comparativa con el año anterior en la misma semana epidemiológica, en Inicio.'];
 function mostrarNovedadesSiActualizo() {
   var previa = null;
   try {
