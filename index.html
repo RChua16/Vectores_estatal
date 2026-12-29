@@ -9643,17 +9643,21 @@ function bloqueComponentes() {
      fmt(C.suma(neb,'habitantes')),
      fmt(C.suma(d.gastoNebu && d.gastoNebu.length
        ? C.filtrar(d.gastoNebu, jurs) : neb, 'consumo')) +
-       ' (u. base) · ' + fmt(C.suma(neb,'haTrabajadas')) + ' ha'],
+       ' ml · ' + fmt(C.suma(neb,'haTrabajadas')) + ' ha'],
     ['Rociado a caso (RC)', fmt(C.suma(rc,'casas')) + ' rociadas', '—',
      fmt(C.suma(rc,'habitantes')), fmt(C.suma(rc,'gramos')) + ' g'],
     ['Rociado en predios (RI)', fmt(C.suma(ri,'trabajados')) + ' trabajados',
-     fmt(C.suma(ri,'revisados')), fmt(C.suma(ri,'habitantes')), fmt(C.suma(ri,'consumo')) + ' (u. base)'],
+     fmt(C.suma(ri,'revisados')), fmt(C.suma(ri,'habitantes')), fmt(C.suma(ri,'consumo')) + ' g'],
     ['Control larvario', fmt(C.suma(lar,'casasTrabajadas')) + ' trabajadas',
-     fmt(C.suma(lar,'casasRevisadas')), '—', fmt(C.suma(lar,'consumo'),1) + ' (u. base)'],
+     fmt(C.suma(lar,'casasRevisadas')), '—', fmt(C.suma(lar,'consumo'),1) + ' g'],
     ['Estudio entomológico', '—', fmt(C.suma(ento,'casasRevisadas')), '—', '—']
   ];
   return '<h3>Componentes de control</h3>' +
-    tabla(['Componente','Casas trabajadas','Casas revisadas','Habitantes protegidos','Gasto de insecticida'], filas);
+    tabla(['Componente','Casas trabajadas','Casas revisadas','Habitantes protegidos','Gasto de insecticida'], filas) +
+    '<p class="t-detalle">Gasto tal como viene en la base: ' +
+    'nebulización en <b>mililitros (ml)</b>; rociado en predios (RI) ' +
+    'y control larvario en <b>gramos (g)</b>. Antes decía «u. base», ' +
+    'que era la abreviatura de la unidad cruda de la base.</p>';
 }
 function semaforoHtml(pct) {
   if (pct == null) return 'sin datos';
@@ -12388,6 +12392,7 @@ function bloqueConsumoDesplegable(titulo, registros, campoGasto, unidad, folioFn
 
 var filtroInsecticida = {};
 var filtroAcciones = {};
+var contextosMapaAcciones = {};
 function nombresInsecticida(registros) {
   var set = {};
   (registros || []).forEach(function (r) {
@@ -12711,6 +12716,8 @@ function bloqueMapaAcciones(clave, titulo, puntos, color, opciones) {
     }).join('; ') + '.';
   }
   f._sinCubrir = f.sinCubrir ? zonasSinCubrir(visibles) : [];
+  contextosMapaAcciones[clave] = { titulo: titulo, puntos: puntos,
+    color: color, series: series };
   var html = '<h3>Mapa de acciones: ' + esc(titulo) + '</h3>' +
     '<div class="controles">' +
     '<label>Municipio <select data-filtro-accion="' + clave + ':municipio">' +
@@ -12736,10 +12743,10 @@ function bloqueMapaAcciones(clave, titulo, puntos, color, opciones) {
     ':-1">◀ Semana</button>' +
     '<button class="btn-mini" data-semana-accion="' + clave +
     ':1">Semana ▶</button></span>' +
-    '<span class="t-detalle">' + fmt(visibles.length) +
-    ' acciones en el mapa' +
+    '<span class="t-detalle"><span id="resumen-mapa-acciones-' + clave +
+    '">' + fmt(visibles.length) + ' acciones en el mapa' +
     (f.semana ? (f.acumulado ? ' (acumulado hasta semana ' + f.semana + ')'
-      : ' (semana ' + f.semana + ')') : '') +
+      : ' (semana ' + f.semana + ')') : '') + '</span>' +
     (filtroInsecticida[clave] ? ' · insecticida: <b>' +
       esc(filtroInsecticida[clave]) + '</b>' : '') +
     '. Sombreado = polígono real vinculado por clave geográfica (' +
@@ -12767,6 +12774,35 @@ function bloqueMapaAcciones(clave, titulo, puntos, color, opciones) {
   }, 30);
   return html;
 }
+
+function actualizarMapaAcciones(clave) {
+  var ctxMapa = contextosMapaAcciones[clave];
+  if (!ctxMapa) { render(); return; }
+  var f = filtroAcciones[clave] || (filtroAcciones[clave] = {});
+  var visibles = ctxMapa.puntos.filter(function (p) {
+    return (p.lon != null && p.lat != null || p.geo) &&
+      (!p.serie || !f.series || f.series[p.serie] !== false) &&
+      (!f.municipio || claveMunicipio(p.municipio) ===
+        claveMunicipio(f.municipio)) &&
+      (!f.semana || (f.acumulado ? +p.sem <= +f.semana
+        : +p.sem === +f.semana));
+  });
+  f._sinCubrir = f.sinCubrir ? zonasSinCubrir(visibles) : [];
+  var selSem = document.querySelector(
+    '[data-filtro-accion="' + clave + ':semana"]');
+  if (selSem) selSem.value = f.semana || '';
+  var chkAcum = document.querySelector(
+    '[data-acumulado-accion="' + clave + '"]');
+  if (chkAcum) chkAcum.checked = !!f.acumulado;
+  var resumen = document.getElementById('resumen-mapa-acciones-' + clave);
+  if (resumen) resumen.textContent = fmt(visibles.length) +
+    ' acciones en el mapa' +
+    (f.semana ? (f.acumulado
+      ? ' (acumulado hasta semana ' + f.semana + ')'
+      : ' (semana ' + f.semana + ')') : '') +
+    (f.municipio ? ' · municipio: ' + nombreMunicipio(f.municipio) : '');
+  dibujarMapaAcciones(clave, visibles, ctxMapa.color, ctxMapa.series);
+}
 function dibujarMapaAcciones(clave, puntos, color, series, destino) {
   series = series || [];
   var seriePorId = {};
@@ -12787,7 +12823,9 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
   var minLon = 999, maxLon = -999, minLat = 999, maxLat = -999;
   POLIGONOS.filter(function (p) {
     return (!jurs || jurs.indexOf(p.j) >= 0) &&
-      (!f.municipio || p.n === f.municipio);
+      (!f.municipio || claveMunicipio(p.n) ===
+        claveMunicipio(f.municipio) ||
+        claveMunicipio(p.n).indexOf(claveMunicipio(f.municipio) + ' ') === 0);
   }).forEach(function (p) { p.r.forEach(function (ring) {
     ring.forEach(function (pt) {
       if (pt[0] < minLon) minLon = pt[0]; if (pt[0] > maxLon) maxLon = pt[0];
@@ -12808,8 +12846,11 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
     '#f8bbd0', '#d1c4e9', '#b2dfdb', '#ffecb3'];
   var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
   POLIGONOS.forEach(function (p) {
+    var esMunicipio = f.municipio &&
+      (claveMunicipio(p.n) === claveMunicipio(f.municipio) ||
+       claveMunicipio(p.n).indexOf(claveMunicipio(f.municipio) + ' ') === 0);
     var activa = (!jurs || jurs.indexOf(p.j) >= 0) &&
-      (!f.municipio || p.n === f.municipio);
+      (!f.municipio || esMunicipio);
     ctx.beginPath();
     p.r.forEach(function (ring) {
       for (var i = 0; i < ring.length; i += paso) {
@@ -12819,8 +12860,10 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
       }
       ctx.closePath();
     });
-    ctx.fillStyle = activa ? coloresJur[(p.j - 1) % 8] : '#e0e0e0';
-    ctx.globalAlpha = f.capaBase ? (activa ? 0.18 : 0.1)
+    ctx.fillStyle = esMunicipio ? '#f2b705'
+      : activa ? coloresJur[(p.j - 1) % 8] : '#e0e0e0';
+    ctx.globalAlpha = esMunicipio ? 0.22
+      : f.capaBase ? (activa ? 0.18 : 0.1)
       : (activa ? 0.55 : 0.3);
     ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = '#78909c'; ctx.lineWidth = 0.6; ctx.stroke();
@@ -12918,6 +12961,8 @@ function dibujarMapaAcciones(clave, puntos, color, series, destino) {
       ctx.textAlign = 'left';
     }
   });
+  
+  if (f.municipio) dibujarBordeMunicipio(ctx, X, Y, escala, f.municipio);
   if (!puntos.length) {
     ctx.fillStyle = '#5a6b72'; ctx.font = '13px Inter, system-ui'; ctx.textAlign = 'center';
     ctx.fillText('Sin acciones con coordenadas para estos filtros.', w / 2, h / 2);
@@ -13360,7 +13405,7 @@ function secNebulizacion() {
     bloqueConsumoDesplegable('Consumo por insecticida' +
       (gastoNebu && gastoNebu.length ? ' (NEBU PLATAFORMA, folio por folio)' : ''),
       filasGasto, 'consumo',
-      'u. base', function (r) { return r.folioInsecticida; },
+      'ml', function (r) { return r.folioInsecticida; },
       { titulo: 'Ha · folio operativo', valor: function (r) { return fmt(r.haTrabajadas, 1) + ' ha · op. ' + (r.folioOperativo || '—'); } }) +
     '<h3>Por tipo de nebulización</h3>' + tabla(['Tipo', 'Operativos', 'Ha trabajadas'],
       porTipo.map(function (g) { return [esc(g.clave), fmt(g.n), fmt(g.haTrabajadas)]; }));
@@ -13537,7 +13582,7 @@ function secLarvario() {
     '<h3>Por jurisdicción</h3>' + tabla(['Jurisdicción', 'Manzanas', 'Revisadas', 'Cerradas', 'Renuentes'],
       porJur.map(function (g) { return [esc(nombreJur(g.clave)), fmt(g.n), fmt(g.casasRevisadas),
         fmt(g.casasCerradas), fmt(g.casasRenuentes)]; })) +
-    bloqueConsumoDesplegable('Consumo de larvicida', lar, 'consumo', 'u. base',
+    bloqueConsumoDesplegable('Consumo de larvicida', lar, 'consumo', 'g',
       function (r) { return r.folioInsecticida; },
       { titulo: 'Casas trab. · clave', valor: function (r) {
           return fmt(r.casasTrabajadas) + ' casas · ' + (r.clave || '—'); } });
@@ -15575,6 +15620,31 @@ function dibujarLeyendaCasos(ctx, w, h, arriba, puntosXY, lineas) {
   return pos;
 }
 
+
+function dibujarBordeMunicipio(ctx, X, Y, escala, municipio) {
+  if (!municipio) return;
+  var clave = claveMunicipio(municipio);
+  var paso = escala < 120 ? 4 : escala < 300 ? 2 : 1;
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  POLIGONOS.forEach(function (pp) {
+    var k = claveMunicipio(pp.n);
+    if (k !== clave && k.indexOf(clave + ' ') !== 0) return;
+    ctx.beginPath();
+    pp.r.forEach(function (ring) {
+      for (var i = 0; i < ring.length; i += paso) {
+        var pt = ring[i];
+        if (i === 0) ctx.moveTo(X(pt[0]), Y(pt[1]));
+        else ctx.lineTo(X(pt[0]), Y(pt[1]));
+      }
+      ctx.closePath();
+    });
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 5.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#b45309'; ctx.lineWidth = 3.2; ctx.stroke();
+  });
+  ctx.restore();
+}
 function dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
     conSectores, conManzanas) {
   ctx.fillStyle = '#e3ece5'; ctx.fillRect(0, 0, w, h);
@@ -15597,21 +15667,22 @@ function dibujarBaseCasos(ctx, X, Y, escala, w, h, jurs, cx, cy,
       ctx.closePath();
     });
     
-    ctx.fillStyle = sel ? '#eec27a'
+    ctx.fillStyle = sel ? '#f2b705'
       : claveSel ? '#c9d1d6'
       : activa ? coloresJur[(pp.j - 1) % 8] : '#c3ced4';
-    ctx.globalAlpha = sel ? 0.95 : claveSel ? 0.55
+    ctx.globalAlpha = sel ? 0.22 : claveSel ? 0.55
       : activa ? 0.55 : 0.6;
     ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = sel ? '#8d6e00'
-      : claveSel ? '#9aa7ad' : '#5f7a86';
-    ctx.lineWidth = sel ? 1.6 : 0.7; ctx.stroke();
+    ctx.strokeStyle = claveSel && !sel ? '#9aa7ad' : '#5f7a86';
+    ctx.lineWidth = 0.7; ctx.stroke();
   });
   if (conSectores)
     dibujarCapaSectores(ctx, X, Y, escala, w, h, jurs, true,
       { escalaEtiquetas: 9000 });
   if (conManzanas)
     dibujarCapaManzanas(ctx, X, Y, escala, w, h, cx, cy);
+  if (animCasos.municipio)
+    dibujarBordeMunicipio(ctx, X, Y, escala, animCasos.municipio);
 }
 function poligonosDeMunicipio(m) {
   var clave = claveMunicipio(m);
@@ -16671,7 +16742,8 @@ function render() {
   }
   enlazarNav();
   
-  var timer = setTimeout(function () {
+  
+  var timer = conservar ? null : setTimeout(function () {
     if (seq === _renderSeq) mostrarCargando('Cargando sección…');
   }, 140);
   
@@ -17197,7 +17269,7 @@ function enlazar() {
         var j = Math.min(opciones.length - 1, Math.max(0, i + paso));
         f.semana = String(opciones[j]);
       }
-      render();
+      actualizarMapaAcciones(clave);
     };
   });
   $$('[data-serie-accion]').forEach(function (chk) {
@@ -17239,11 +17311,12 @@ function enlazar() {
       b.textContent = '⏸ Detener';
       var paso = function () {
         f.semana = String(opciones[i]);
-        render();
+        actualizarMapaAcciones(clave);
         i++;
         if (i >= opciones.length) {
           clearInterval(window._animAcciones);
           window._animAcciones = null;
+          b.textContent = '▶ Reproducir avance';
         }
       };
       paso();
@@ -17423,9 +17496,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.50';
+var VERSION_APP = '3.51';
 var NOVEDADES_APP = [
-  'Corrección visual en todas las pestañas: la barra de Año y Comparar ya no parte las palabras ni corta «Sin comparar», el saludo ya no queda bajo la barra de estado y los selectores largos se leen completos.'];
+  'En los mapas el municipio filtrado ahora se distingue con borde grueso y relleno tenue, también en la animación y el GIF.',
+  'La animación de avance por semana ya no muestra «Cargando sección» ni brinca: solo se actualiza el mapa.',
+  'El gasto ya dice su unidad clara: nebulización en mililitros (ml) y rociado en predios y larvicida en gramos (g), tal como viene en la base.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
