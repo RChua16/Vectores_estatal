@@ -1,8 +1,8 @@
 {
-  "versionCode": 69,
-  "versionName": "3.48",
-  "cambios": "Sincronización automática incremental de componentes al abrir; SINAVE solo su carpeta",
+  "versionCode": 70,
+  "versionName": "3.49",
+  "cambios": "Una sola notificación de casos por lote SINAVE completo nuevo; intentos 6:00/6:30/7:00 y sincronizaciones ya no repiten el aviso",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "1559f2362131ccf849eaaf816244aabbfb5b7184bfc4e3695af9669c3f7dadaf",
-  "tamano": 3426487
+  "sha256": "d51d1fd9d9482d10ce87b9300405c1cf0afda730809b76ae1762620979a1d2a7",
+  "tamano": 3430583
 }
