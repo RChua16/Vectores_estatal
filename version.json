@@ -1,8 +1,8 @@
 {
-  "versionCode": 70,
-  "versionName": "3.49",
-  "cambios": "Una sola notificación de casos por lote SINAVE completo nuevo; intentos 6:00/6:30/7:00 y sincronizaciones ya no repiten el aviso",
+  "versionCode": 71,
+  "versionName": "3.50",
+  "cambios": "Corrección visual en todas las pestañas: barra de Año y Comparar legible, saludo sin quedar bajo la barra de estado, selectores completos y Consulta IA reparada",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "d51d1fd9d9482d10ce87b9300405c1cf0afda730809b76ae1762620979a1d2a7",
+  "sha256": "11e30f59f44f7d265ed7efd0e5423879c5edc1df87b17fd203258da79eff6ea8",
   "tamano": 3430583
 }
