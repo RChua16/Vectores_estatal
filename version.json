@@ -1,8 +1,8 @@
 {
-  "versionCode": 73,
-  "versionName": "3.52",
-  "cambios": "Sincronización más rápida: años anteriores congelados, 2026 incremental",
+  "versionCode": 74,
+  "versionName": "3.53",
+  "cambios": "Bioensayos: submódulo restringido con 5 formatos, OCR con confirmación, registro por día, comparación de insecticidas, PDF editable y PNG HQ",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "d10982007726f04f5a6bef0a3d61e775a592de52f4d109a6a7c135d81747d3ce",
-  "tamano": 3430583
+  "sha256": "0f6ce8773c0d2b155d642e4912e560059fd2a56f3f4f86cf3bb07421d12d9b46",
+  "tamano": 3451063
 }
