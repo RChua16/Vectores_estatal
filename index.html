@@ -5767,7 +5767,11 @@ function sinaveDescargaListaParaAvisar(d) {
   var tiposHoy = d.tiposHoy || {}, tipos = d.tipos || {};
   var tresHoy = !!(tiposHoy.dengue && tiposHoy.zika &&
     tiposHoy.chikungunya);
-  if (tresHoy) return true;
+  
+  if (tresHoy) {
+    var fechaLoteHoy = d.fechaMaxima || hoy;
+    return !!d.forzar || fechaLoteHoy !== (d.loteNotificado || '');
+  }
   
   var lote = d.tiposLote || tipos;
   var tresLote = !!(lote.dengue && lote.zika && lote.chikungunya);
@@ -6971,6 +6975,7 @@ var estado = {
     sinaveResumenNotificado: '',
     sinaveCambiosPendientes: { nuevos: [], confirmados: [] },
     sinaveUltimoResumen: null, sinaveUltimaDescarga: '',
+    sinaveLoteNotificado: '',
     driveOAuthClientId: DRIVE_OAUTH_CLIENT_ID_DEFAULT, driveOAuthConectado: false,
     driveOAuthToken: '', driveOAuthExpira: 0, driveOAuthError: '',
     tema: 'sistema', cuentaGoogle: { nombre: '', correo: '', foto: '' },
@@ -7543,7 +7548,6 @@ function revisarPendientesRC(forzar) {
     cancelarNotificacion(30);
     return;
   }
-  localStorage.setItem('tv-ultima-alerta-rc', hoy);
   var partes = [];
   if (pend.vencidos.length)
     partes.push(pend.vencidos.length + ' pasaron las 72 h sin actividad reportada');
@@ -7555,15 +7559,27 @@ function revisarPendientesRC(forzar) {
   }).join(' · ');
   if (pend.pendientes.length > 10)
     folios += ' · y ' + (pend.pendientes.length - 10) + ' más';
-  notificar('Pendientes de rociado en tus jurisdicciones (JS' +
-      jurs.join(' y JS') + '): ' + pend.pendientes.length,
-    partes.join(' · ') + '. Folios: ' + folios +
+  var tituloPend = 'Pendientes de rociado en tus jurisdicciones (JS' +
+    jurs.join(' y JS') + '): ' + pend.pendientes.length;
+  var cuerpoPend = partes.join(' · ') + '. Folios: ' + folios +
     '. No incluye renuentes, ausentes, no localizados ' +
-    'ni trabajados fuera de las 72 h (esos ya tienen rociado). Detalle en Rociado.', 30);
+    'ni trabajados fuera de las 72 h (esos ya tienen rociado). Detalle en Rociado.';
+  
+  var huellaPend = hoy + '|' + tituloPend + '|' + cuerpoPend;
+  if (localStorage.getItem('tv-alerta-rc-huella') === huellaPend)
+    return;
+  localStorage.setItem('tv-alerta-rc-huella', huellaPend);
+  localStorage.setItem('tv-ultima-alerta-rc', hoy);
+  notificar(tituloPend, cuerpoPend, 30);
 }
 function actualizarResumenNativo() {
-  if (window.TableroNative && window.TableroNative.setDailySummary)
-    window.TableroNative.setDailySummary('Vectores Estatal', resumenDiario());
+  if (window.TableroNative && window.TableroNative.setDailySummary) {
+    
+    if ((estado.ajustes.carpetaSinave || '').trim())
+      window.TableroNative.setDailySummary('Vectores Estatal', '');
+    else
+      window.TableroNative.setDailySummary('Vectores Estatal', resumenDiario());
+  }
   
   if (regsRecientes('sinaveDengue').length ||
       regsRecientes('dengue').length)
@@ -7804,12 +7820,38 @@ function marcarAvisoSinaveNativo(fecha) {
   if (window.TableroNative && window.TableroNative.setSinaveAvisoFecha)
     window.TableroNative.setSinaveAvisoFecha(fecha);
 }
+
+function reclamarAvisoSinave(lote, fecha) {
+  if (window.TableroNative && window.TableroNative.claimSinaveAviso) {
+    try {
+      return Promise.resolve(
+        !!window.TableroNative.claimSinaveAviso(lote, fecha));
+    } catch (e) {  }
+  }
+  return dbPromise.then(function (db) {
+    return new Promise(function (resolve) {
+      var tx = db.transaction('kv', 'readwrite');
+      var store = tx.objectStore('kv');
+      var ganado = false;
+      var req = store.get('sinaveAvisoLoteReclamado');
+      req.onsuccess = function () {
+        if (req.result !== lote) {
+          ganado = true;
+          store.put(lote, 'sinaveAvisoLoteReclamado');
+        }
+      };
+      tx.oncomplete = function () { resolve(ganado); };
+      tx.onerror = function () { resolve(false); };
+      tx.onabort = function () { resolve(false); };
+    });
+  }).catch(function () { return false; });
+}
 function notificarResumenSinaveDiario(forzar) {
   if (!estado.ajustes.notificaciones) return Promise.resolve(false);
   var hoy = C.fechaHoyLocal();
   if (_resumenSinaveEnCurso) return Promise.resolve(false);
   
-  var loteActual = estado.ajustes.sinaveUltimaDescarga || '';
+  var loteActual = estado.ajustes.sinaveUltimaDescarga || hoy;
   if (!forzar && loteActual &&
       estado.ajustes.sinaveLoteNotificado === loteActual) {
     marcarAvisoSinaveNativo(hoy);
@@ -7829,6 +7871,24 @@ function notificarResumenSinaveDiario(forzar) {
   var confirmados = usarUltimo ? (ultimo.confirmados || [])
     : pend.confirmados;
   _resumenSinaveEnCurso = true;
+  var reclamo = reclamarAvisoSinave(loteActual, hoy);
+  return reclamo.then(function (ganado) {
+    if (!ganado && !forzar) {
+      
+      estado.ajustes.sinaveLoteNotificado = loteActual;
+      marcarAvisoSinaveNativo(hoy);
+      _resumenSinaveEnCurso = false;
+      return false;
+    }
+    return enviarResumenSinave(hoy, loteActual, nuevos, confirmados,
+      usarUltimo, forzar, ganado);
+  }, function () {
+    _resumenSinaveEnCurso = false;
+    return false;
+  });
+}
+function enviarResumenSinave(hoy, loteActual, nuevos, confirmados,
+    usarUltimo, forzar, ganado) {
   var pendNotif = C.foliosPendientes(
     C.casosParaPendientes(regsRecientes('dengue'),
       regsRecientes('sinaveDengue')),
@@ -7836,7 +7896,8 @@ function notificarResumenSinaveDiario(forzar) {
   var texto = C.textoCasosHoy(reporteCasosActual(),
     { pendientes: pendNotif.pendientes.length,
       caducan: alertasActuales(90).length });
-  notificar(texto.titulo, texto.cuerpo, 10);
+  
+  if (ganado || usarUltimo) notificar(texto.titulo, texto.cuerpo, 10);
   marcarAvisoSinaveNativo(hoy);
   actualizarWidgetSinave(nuevos, confirmados,
     estado.ajustes.sinaveUltimaDescarga || hoy);
@@ -7845,8 +7906,7 @@ function notificarResumenSinaveDiario(forzar) {
       estado.ajustes.sinaveUltimaDescarga || hoy);
   if (!usarUltimo) {
     estado.ajustes.sinaveResumenNotificado = hoy;
-    if (loteActual)
-      estado.ajustes.sinaveLoteNotificado = loteActual;
+    estado.ajustes.sinaveLoteNotificado = loteActual;
     estado.ajustes.sinaveUltimoResumen = { fecha: hoy, nuevos: nuevos,
       confirmados: confirmados,
       fechaDescarga: estado.ajustes.sinaveUltimaDescarga || hoy };
@@ -9208,10 +9268,21 @@ function revisarAlertasInsumos(forzar) {
   }
   var urgentes = alertas.filter(function (a) { return a.dias <= 30; });
   var proximos = alertas.filter(function (a) { return a.dias > 30 && a.dias <= 90; });
-  if (urgentes.length)
-    notificar('Insumos por caducar: ' + urgentes.length, detalle(urgentes), 20);
-  else if (proximos.length)
-    notificar('Insumos que caducan en 90 días: ' + proximos.length, detalle(proximos), 21);
+  var tituloIns = '', cuerpoIns = '', idIns = 0;
+  if (urgentes.length) {
+    tituloIns = 'Insumos por caducar: ' + urgentes.length;
+    cuerpoIns = detalle(urgentes); idIns = 20;
+  } else if (proximos.length) {
+    tituloIns = 'Insumos que caducan en 90 días: ' + proximos.length;
+    cuerpoIns = detalle(proximos); idIns = 21;
+  }
+  if (!tituloIns) return;
+  
+  var huellaIns = hoy + '|' + tituloIns + '|' + cuerpoIns;
+  if (localStorage.getItem('tv-alerta-insumos-huella') === huellaIns)
+    return;
+  localStorage.setItem('tv-alerta-insumos-huella', huellaIns);
+  notificar(tituloIns, cuerpoIns, idIns);
 }
 
 
@@ -17322,10 +17393,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.48';
+var VERSION_APP = '3.49';
 var NOVEDADES_APP = [
-  'Al abrir, las bases de componentes se sincronizan solas en segundo plano, solo archivos cambiados y sin trabar la app.',
-  'La pestaña SINAVE sigue sincronizando únicamente la carpeta SINAVE; la sincronización completa manual sigue en Importar.'];
+  'Una sola notificación de casos por lote SINAVE completo nuevo: los intentos de las 6:00, 6:30 y 7:00 y las sincronizaciones ya no repiten el aviso del mismo lote.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
