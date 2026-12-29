@@ -1,8 +1,8 @@
 {
-  "versionCode": 74,
-  "versionName": "3.53",
-  "cambios": "Bioensayos: submódulo restringido con 5 formatos, OCR con confirmación, registro por día, comparación de insecticidas, PDF editable y PNG HQ",
+  "versionCode": 75,
+  "versionName": "3.54",
+  "cambios": "Sincronización: años congelados no cuentan ni se revisan, PRIMARIO_OV al final sin redescargar sin cambio, error de red en español con reintento al recuperar conexión, última sincronización solo si completó con hora local",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "0f6ce8773c0d2b155d642e4912e560059fd2a56f3f4f86cf3bb07421d12d9b46",
+  "sha256": "b40cb4c8d4371efe5e13729d4d950f05449699d3bf571d3220f0dc8ab6e3ca15",
   "tamano": 3451063
 }
