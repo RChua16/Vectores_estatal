@@ -1,8 +1,8 @@
 {
-  "versionCode": 72,
-  "versionName": "3.51",
-  "cambios": "Municipio filtrado con borde grueso y relleno tenue; animación por semana sin cargando ni brinco; gasto en ml/g claros",
+  "versionCode": 73,
+  "versionName": "3.52",
+  "cambios": "Sincronización más rápida: años anteriores congelados, 2026 incremental",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "2a172151317767b66049c21dfc8d7ecc9cbcb7c0eb590cd28a57a3dc994117b8",
+  "sha256": "d10982007726f04f5a6bef0a3d61e775a592de52f4d109a6a7c135d81747d3ce",
   "tamano": 3430583
 }
