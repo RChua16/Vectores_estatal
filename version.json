@@ -1,8 +1,8 @@
 {
-  "versionCode": 71,
-  "versionName": "3.50",
-  "cambios": "Corrección visual en todas las pestañas: barra de Año y Comparar legible, saludo sin quedar bajo la barra de estado, selectores completos y Consulta IA reparada",
+  "versionCode": 72,
+  "versionName": "3.51",
+  "cambios": "Municipio filtrado con borde grueso y relleno tenue; animación por semana sin cargando ni brinco; gasto en ml/g claros",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "11e30f59f44f7d265ed7efd0e5423879c5edc1df87b17fd203258da79eff6ea8",
+  "sha256": "2a172151317767b66049c21dfc8d7ecc9cbcb7c0eb590cd28a57a3dc994117b8",
   "tamano": 3430583
 }
