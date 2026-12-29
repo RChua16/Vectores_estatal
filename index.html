@@ -7342,7 +7342,7 @@ function bloqueHistorialBases(limite) {
         var dif = (e.antes == null) ? 'nueva'
           : (e.despues - e.antes > 0 ? '+' : '') +
             fmt(e.despues - e.antes);
-        return [esc(String(e.fecha || '').slice(0, 16).replace('T', ' ')),
+        return [esc(fechaHoraLocal(e.fecha)),
           esc(e.base) + ' ' + esc(e.anio || ''),
           (e.antes == null ? '—' : fmt(e.antes)) + ' → <b>' +
             fmt(e.despues) + '</b> (' + dif + ')',
@@ -8227,32 +8227,83 @@ window.__tvDriveProgress = function (id, bytes, total) {
   if (cb) cb(bytes, total);
 };
 
+function esErrorRedDrive(e) {
+  var m = String((e && e.message) || e || '');
+  return /unable to resolve|unknownhost|no address associated|failed to fetch|network|timed? ?out|connection (reset|refused|closed)|socket|econn|enotfound|dns|sin conexión con drive/i.test(m);
+}
+function mensajeErrorDrive(e) {
+  if (esErrorRedDrive(e))
+    return 'sin conexión con Drive (no se pudo llegar a ' +
+      'drive.google.com). Revisa tu internet; se reintenta solo ' +
+      'al recuperar la red.';
+  return String((e && e.message) || e || 'error desconocido');
+}
+function fechaHoraLocal(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' +
+    z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+}
+var _syncUltimosFallos = 0;
+var _reintentoSyncTimer = null;
+var _reintentosSyncRed = 0;
+function programarReintentoSyncRed() {
+  if (MODO_SYNC_FONDO || _reintentoSyncTimer ||
+      _reintentosSyncRed >= 6) return;
+  var espera = Math.min(30000 * Math.pow(2, _reintentosSyncRed),
+    300000);
+  _reintentoSyncTimer = setTimeout(function () {
+    _reintentoSyncTimer = null;
+    if (navigator.onLine === false) {
+      programarReintentoSyncRed(); return;
+    }
+    _reintentosSyncRed++;
+    var primero = (estado.ajustes.carpetaSinave || '').trim()
+      ? sincronizarDrive(null, true, { soloSinave: true })
+      : Promise.resolve(0);
+    primero.then(programarSyncComponentes, programarSyncComponentes);
+  }, espera);
+}
+
 function driveNativoArgs(metodo, args, timeoutMs, onProgreso) {
   return new Promise(function (resolve, reject) {
     if (!(window.TableroNative && window.TableroNative[metodo])) {
       reject(new Error('Puente nativo no disponible para ' + metodo));
       return;
     }
-    var id = 'd' + (++_driveSeq);
-    var timer = null;
-    function armarTimer() {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(function () {
-        delete _driveCallbacks[id]; delete _driveProgress[id];
-        reject(new Error('La descarga tardó demasiado. Revisa tu conexión.'));
-      }, timeoutMs || 180000);
-    }
-    armarTimer();
-    _driveCallbacks[id] = function (r) {
-      clearTimeout(timer);
-      if (r && r.error) reject(new Error(r.error)); else resolve(r);
-    };
-    if (onProgreso) _driveProgress[id] = function (bytes, total) {
+    function intento(n) {
+      var id = 'd' + (++_driveSeq);
+      var timer = null;
+      function armarTimer() {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () {
+          delete _driveCallbacks[id]; delete _driveProgress[id];
+          reject(new Error(mensajeErrorDrive(
+            new Error('timeout de red'))));
+        }, timeoutMs || 180000);
+      }
       armarTimer();
-      onProgreso(bytes, total);
-    };
-    
-    window.TableroNative[metodo].apply(window.TableroNative, args.concat([id]));
+      _driveCallbacks[id] = function (r) {
+        clearTimeout(timer);
+        if (r && r.error) {
+          var e = new Error(r.error);
+          
+          if (esErrorRedDrive(e) && n < 2)
+            setTimeout(function () { intento(n + 1); },
+              1500 * (n + 1));
+          else reject(new Error(mensajeErrorDrive(e)));
+        } else resolve(r);
+      };
+      if (onProgreso) _driveProgress[id] = function (bytes, total) {
+        armarTimer();
+        onProgreso(bytes, total);
+      };
+      
+      window.TableroNative[metodo].apply(window.TableroNative, args.concat([id]));
+    }
+    intento(0);
   });
 }
 function driveNativo(metodo, url) {
@@ -8271,7 +8322,7 @@ function driveNativo(metodo, url) {
             bin += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
           resolve({ ok: r.ok, status: r.status, base64: btoa(bin) });
         });
-      }).catch(function (e) { reject(e); });
+      }).catch(function (e) { reject(new Error(mensajeErrorDrive(e))); });
     } else reject(new Error('Sin conexión disponible.'));
   });
 }
@@ -8379,7 +8430,9 @@ function driveApiFetch(url, opciones) {
   opciones.headers = opciones.headers || {};
   opciones.headers.Authorization =
     'Bearer ' + estado.ajustes.driveOAuthToken;
-  return fetch(url, opciones).then(function (r) {
+  return fetch(url, opciones).catch(function (e) {
+    throw new Error(mensajeErrorDrive(e));
+  }).then(function (r) {
     if (r.status === 401) {
       estado.ajustes.driveOAuthToken = '';
       estado.ajustes.driveOAuthExpira = 0;
@@ -8573,8 +8626,11 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     if (el) el.remove();
   }
   var descarga;
-  if (!forzar && a.md5 && previo.md5 === a.md5 &&
-      dsActual.fuente === 'primario') {
+  if (!forzar && dsActual.fuente === 'primario' &&
+      ((a.md5 && previo.md5 === a.md5) ||
+       (a.modifiedTime && previo.modifiedTime === a.modifiedTime &&
+        a.size && previo.size &&
+        Number(a.size) === Number(previo.size)))) {
     resumen.sinCambios++;
     linea('<p class="t-detalle">Sin cambios: ' + esc(a.nombre) +
       ' (no se volvió a procesar).</p>');
@@ -8593,7 +8649,7 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     }).catch(function (e) {
       resumen.fallos++;
       linea('<p class="alerta"><b>No bajó:</b> ' + esc(a.nombre) +
-        ' — ' + esc(e.message) + '. Sigo con los demás.</p>');
+        ' — ' + esc(mensajeErrorDrive(e)) + '. Sigo con los demás.</p>');
     });
   }
   if (window.TableroNative && window.TableroNative.driveFetchFileToCache) {
@@ -8644,6 +8700,9 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
         size: d.meta.size || previo.size || null,
         sync: new Date().toISOString(),
         ultimaDescargaPrimario: new Date().toISOString(),
+        md5: a.md5 || previo.md5 || null,
+        modifiedTime: a.modifiedTime || previo.modifiedTime || null,
+        esquema: 12,
         maxSemanaPrimario: previo.maxSemanaPrimario != null
           ? previo.maxSemanaPrimario : null
       };
@@ -8662,7 +8721,7 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     terminarDescarga();
     resumen.fallos++;
     linea('<p class="alerta"><b>No bajó:</b> ' + esc(a.nombre) + ' — ' +
-      esc(e.message) + '. Sigo con los demás.</p>');
+      esc(mensajeErrorDrive(e)) + '. Sigo con los demás.</p>');
   });
 }
 var _syncSinaveOk = false;
@@ -8785,7 +8844,10 @@ function programarSyncComponentes() {
             actualizarIndicadorSyncComponentes();
           } }).then(function (cambios) {
         _syncComponentes.activa = false;
-        _syncComponentes.mensaje = cambios
+        _syncComponentes.mensaje = _syncUltimosFallos
+          ? 'Componentes: no bajó todo; se reintenta solo al ' +
+            'recuperar la red'
+          : cambios
           ? 'Componentes actualizados: ' + cambios + ' base(s) cambiaron'
           : 'Componentes al día: sin archivos cambiados';
         actualizarIndicadorSyncComponentes();
@@ -9007,7 +9069,8 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
   var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0, total: 0, congelados: 0 };
   var tiposSinaveSync = {}, tiposSinaveHoy = {}, tiposSinaveLote = {};
-  var omitirCongeladas = (!soloSinave && opciones.incremental)
+  
+  var omitirCongeladas = !soloSinave
     ? (estado.ajustes.carpetasCongeladas || {}) : null;
   var carpetasParaCongelar = {};
   return (hayPuenteDrive()
@@ -9095,11 +9158,13 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         var fb = fechaArchivoSinave(b.nombre) || '';
         if (fa !== fb) return fa < fb ? -1 : 1;
       }
-      return C.clasificarArchivoDrive(a.nombre).prioridad -
-             C.clasificarArchivoDrive(b.nombre).prioridad ||
-             a.nombre.localeCompare(b.nombre);
+      
+      var pa = C.clasificarArchivoDrive(a.nombre);
+      var pb = C.clasificarArchivoDrive(b.nombre);
+      var ra = pa.primarioOv ? 90 : pa.prioridad;
+      var rb = pb.primarioOv ? 90 : pb.prioridad;
+      return ra - rb || a.nombre.localeCompare(b.nombre);
     });
-    resumen.total = excels.length;
     _reprocesoCache = null;
     var necesitaReproceso = datosNecesitanReproceso();
     if (necesitaReproceso)
@@ -9107,17 +9172,13 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
         'sin RFC del operador o sin la parte de plataforma de la base Dengue: ' +
         'esta sincronización reprocesa las bases aunque no hayan cambiado en ' +
         'Drive, para que rendimientos e indicador SINAVE vs plataforma se vean.</p>');
-    linea('<p>Encontré <b>' + excels.length + ' archivos</b> (Excel y/o SINAVE .rar/.txt). ' +
-      (hayPuenteDrive() ? 'Descargando y procesando <b>uno por uno</b>'
-        : 'Descargando <b>3 en paralelo</b> y procesando en orden') +
-      ' (si uno falla, los demás siguen):</p>' +
-      '<div class="sync-barra"><div id="sync-barra-relleno"></div></div>');
+    
     
     var plan = excels.map(function (a) {
       var clasif = C.clasificarArchivoDrive(a.nombre);
       var previo = estado.ajustes.driveArchivos[a.id] || {};
       return { clasif: clasif,
-        congelado: !soloSinave && !!opciones.incremental &&
+        congelado: !soloSinave &&
           !necesitaReproceso && esArchivoAnioCongelado(a) &&
           !!(previo.sync || previo.md5 || previo.hashDrive ||
              previo.etag),
@@ -9140,9 +9201,14 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       resumen.total = excels.length;
       linea('<p class="t-detalle"><b>' + nCongelados +
         ' archivo(s) de años anteriores congelados</b> (ya importados; ' +
-        'no se revisan ni se bajan en automático; «Sincronizar ' +
-        'carpeta» los vuelve a revisar).</p>');
+        'no cuentan ni se revisan).</p>');
     }
+    resumen.total = excels.length;
+    linea('<p>Reviso <b>' + excels.length + ' archivos</b> (Excel y/o SINAVE .rar/.txt). ' +
+      (hayPuenteDrive() ? 'Descargando y procesando <b>uno por uno</b>'
+        : 'Descargando <b>3 en paralelo</b> y procesando en orden') +
+      ' (si uno falla, los demás siguen):</p>' +
+      '<div class="sync-barra"><div id="sync-barra-relleno"></div></div>');
     var descargas = {};
     var tiposSuciosSync = [];
     function iniciarDescarga(i) {
@@ -9270,7 +9336,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           if (e.pausaAutomatica) throw e;
           resumen.fallos++;
           linea('<p class="alerta"><b>No bajó:</b> ' + esc(a.nombre) + ' — ' +
-            esc(e.message) + '. Sigo con los demás.</p>');
+            esc(mensajeErrorDrive(e)) + '. Sigo con los demás.</p>');
         });
       });
     });
@@ -9319,17 +9385,28 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           fecha: new Date().toISOString() };
       });
     }
-    estado.ajustes.driveUltimaSync = new Date().toISOString();
-    if (!soloSinave && !res.fallos)
-      estado.ajustes.driveUltimaSyncComponentes =
-        estado.ajustes.driveUltimaSync;
+    
+    _syncUltimosFallos = res.fallos || 0;
+    if (!res.fallos) {
+      estado.ajustes.driveUltimaSync = new Date().toISOString();
+      _reintentosSyncRed = 0;
+      if (!soloSinave)
+        estado.ajustes.driveUltimaSyncComponentes =
+          estado.ajustes.driveUltimaSync;
+    }
     if (opciones.onProgreso)
       opciones.onProgreso(res.total || 0, res.total || 0, '');
     estado.ajustes.driveUltimoError = res.fallos
-      ? res.fallos + ' archivo(s) no bajaron en la última sincronización; detalle en Importar.'
+      ? res.fallos + ' archivo(s) no bajaron; se reintenta solo ' +
+        'al recuperar la red. Detalle en Importar.'
       : '';
+    if (res.fallos) programarReintentoSyncRed();
     return guardarAjustes().then(function () {
-      linea('<div class="ok-drive"><b>Sincronización terminada.</b> Bajaron ' +
+      linea('<div class="' + (res.fallos ? 'aviso' : 'ok-drive') +
+        '"><b>' + (res.fallos
+          ? 'Sincronización incompleta: se reintenta sola al ' +
+            'recuperar la red.'
+          : 'Sincronización terminada.') + '</b> Bajaron ' +
         res.bajados + ' archivo(s), ' + res.cambios + ' base(s) actualizada(s), ' +
         res.sinCambios + ' sin cambios, ' + (res.congelados || 0) +
         ' congelado(s) de años anteriores, ' + res.omitidos +
@@ -9359,7 +9436,9 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o conecta tu cuenta autorizada en la versión web.'
       : (e.sinAccesoDrive
         ? 'tu cuenta de Google no tiene acceso a esa carpeta; pide que te la compartan con ese correo.'
-        : e.message);
+        : mensajeErrorDrive(e));
+    _syncUltimosFallos = 1;
+    if (esErrorRedDrive(e)) programarReintentoSyncRed();
     guardarAjustes();
     log.innerHTML = e.bloqueoDrive ? MENSAJE_DRIVE_BLOQUEADO
       : '<div class="error-drive"><b>No se pudo sincronizar:</b> ' +
@@ -11364,7 +11443,7 @@ function reportarErrorUnToque() {
     'Diseño: ' + (estado.ajustes.diseno || 'nuevo') +
     ' · Tema: ' + (estado.ajustes.tema || 'sistema') + '\n' +
     'Última sincronización: ' +
-    (estado.ajustes.driveUltimaSync || 'sin registro') + '\n' +
+    (estado.ajustes.driveUltimaSync ? fechaHoraLocal(estado.ajustes.driveUltimaSync) : 'sin registro') + '\n' +
     'Lote SINAVE: ' + (estado.ajustes.sinaveUltimaDescarga || '—') + '\n' +
     (ultimo ? 'Último error guardado: ' + ultimo + '\n' : '') +
     'Describe aquí qué pasó: ';
@@ -11384,11 +11463,11 @@ function bloqueIndicadorSync() {
     : 'hace ' + fmt(edad / 24, 1) + ' días';
   var detalleSync = _syncComponentes.mensaje ||
     ((navigator.onLine === false ? 'Sin internet ahora · ' : 'Con conexión · ') +
-    (ultima ? 'Componentes: ' + esc(ultima.slice(0, 16).replace('T', ' '))
+    (ultima ? 'Componentes: ' + esc(fechaHoraLocal(ultima))
       : 'Importa o sincroniza en Importar') +
     (lote ? ' · Lote SINAVE ' + esc(lote) : '') +
     (Object.keys(estado.ajustes.carpetasCongeladas || {}).length
-      ? ' · Años anteriores congelados (solo se revisan a mano)'
+      ? ' · Años anteriores congelados (no se revisan)'
       : ''));
   return '<div class="indicador-sync ' + clase + '" id="indicador-sync">' +
     '<span class="punto-sync"></span><div><b>Sincronización: ' +
@@ -11438,7 +11517,7 @@ function importarRespaldoConfiguracion(archivo) {
 function bloqueSinInternet() {
   var enLinea = navigator.onLine !== false;
   var ultima = estado.ajustes.driveUltimaSync || antiguedadDatos();
-  var cuando = ultima ? ultima.slice(0, 16).replace('T', ' ') : 'sin sincronizar aún';
+  var cuando = ultima ? fechaHoraLocal(ultima) : 'sin sincronizar aún';
   return '<div class="' + (enLinea ? 'aviso' : 'alerta') + '"><b>' +
     (enLinea ? 'Con conexión' : 'Sin internet: modo campo') + '.</b> ' +
     (enLinea ? 'Puedes sincronizar las bases.' :
@@ -16390,10 +16469,10 @@ function secImportar() {
           'Desconectar cuenta</button>' : '') +
       (a.driveUltimaSync
         ? '<p class="t-detalle">Última sincronización: ' +
-          esc(a.driveUltimaSync.slice(0, 16).replace('T', ' ')) + '</p>' : '') +
+          esc(fechaHoraLocal(a.driveUltimaSync)) + '</p>' : '') +
       (a.driveUltimoError
         ? '<p class="alerta">Último intento: ' +
-          esc(a.driveUltimoError) + '</p>' : '') +
+          esc(mensajeErrorDrive(a.driveUltimoError)) + '</p>' : '') +
       '</div><div id="drive-salida"></div>' +
       '<details><summary><b>Guía: el ID de cliente ya viene precargado (solo si cambia)</b></summary>' +
       '<ol>' +
@@ -16460,8 +16539,8 @@ function secImportar() {
     'y en la mañana se sincroniza en automático solo la carpeta SINAVE; ' +
     'los componentes se revisan en automático al abrir solo si ' +
     'cambiaron. Las bases de años anteriores (2023-2025) quedan ' +
-    '<b>congeladas</b>: se bajan una vez y ya no se revisan en ' +
-    'automático; este botón sí las vuelve a revisar. ' +
+    '<b>congeladas</b>: se bajan una vez y ya no se cuentan ni se ' +
+    'revisan en ninguna sincronización. ' +
     'Funciona si la carpeta está compartida como <b>«Cualquiera con el enlace: ' +
     'Lector»</b>. Puedes quitar de la carpeta FORMULAS OV y OVITRAMPAS ' +
     'GEORREFERENCIADAS: solo se necesita PRIMARIO_OV.</p>' +
@@ -16483,10 +16562,10 @@ function secImportar() {
     '<button class="btn" id="sincronizar-drive">Sincronizar carpeta</button>' +
     (estado.ajustes.driveUltimaSync
       ? '<p class="t-detalle">Última sincronización: ' +
-        esc(estado.ajustes.driveUltimaSync.slice(0, 16).replace('T', ' ')) + '</p>' : '') +
+        esc(fechaHoraLocal(estado.ajustes.driveUltimaSync)) + '</p>' : '') +
     (estado.ajustes.driveUltimoError
       ? '<p class="alerta">Último intento automático: ' +
-        esc(estado.ajustes.driveUltimoError) + '</p>' : '') +
+        esc(mensajeErrorDrive(estado.ajustes.driveUltimoError)) + '</p>' : '') +
     '</div><div id="drive-salida"></div>');
   return html + bloqueHistorialBases(30) + bloqueAuditoriaCalidad();
 }
@@ -18430,11 +18509,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.53';
+var VERSION_APP = '3.54';
 var NOVEDADES_APP = [
-  'Nuevo submódulo Bioensayos en Secciones, solo para supervisores, jefes y responsable de la Unidad: los 5 formatos (lineales, larvicidas, termonebulización, sustratos OMS e inhibidores 5 + control).',
-  'Escaneo OCR con confirmación, registro por día, comparación entre insecticidas, reporte PDF editable con gráficas y firmas, PNG en alta calidad y avisos de lecturas.',
-  'Captura sin internet en el teléfono y sincronización a carpeta restringida aparte de Bioensayos.'];
+  'Sincronización corregida: los años anteriores congelados ya no cuentan ni se revisan (ya no sale 1/24).',
+  'PRIMARIO_OV va al final y no se vuelve a bajar si no cambió en Drive.',
+  'Si falla la red, el aviso sale en español, se reintenta solo al recuperar la conexión y la última sincronización solo se marca cuando sí completó, con hora local.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -18625,7 +18704,25 @@ function mostrarBienvenida() {
   };
 }
 
-window.addEventListener('online', function () { render(); });
+window.addEventListener('online', function () {
+  render();
+  
+  if (_syncUltimosFallos ||
+      esErrorRedDrive(estado.ajustes.driveUltimoError || '')) {
+    if (_reintentoSyncTimer) {
+      clearTimeout(_reintentoSyncTimer);
+      _reintentoSyncTimer = null;
+    }
+    _reintentosSyncRed = 0;
+    setTimeout(function () {
+      var primero = (estado.ajustes.carpetaSinave || '').trim()
+        ? sincronizarDrive(null, true, { soloSinave: true })
+        : Promise.resolve(0);
+      primero.then(programarSyncComponentes,
+        programarSyncComponentes);
+    }, 1000);
+  }
+});
 window.addEventListener('offline', function () { render(); });
 if (window.matchMedia)
   window.matchMedia('(prefers-color-scheme: dark)')
