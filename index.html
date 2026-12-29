@@ -8386,8 +8386,8 @@ function driveApiFetch(url, opciones) {
     return r;
   });
 }
-function listarCarpetaDriveApi(idCarpeta, profundidad, vistos) {
-  profundidad = profundidad || 0; vistos = vistos || {};
+function listarCarpetaDriveApi(idCarpeta, profundidad, vistos, ruta, omitir) {
+  profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
   if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
   vistos[idCarpeta] = true;
   var q = encodeURIComponent("'" + idCarpeta +
@@ -8414,10 +8414,17 @@ function listarCarpetaDriveApi(idCarpeta, profundidad, vistos) {
         md5: f.md5Checksum || null };
     });
     var archivos = entradas.filter(function (e) { return !e.esCarpeta; });
-    var sub = entradas.filter(function (e) { return e.esCarpeta; });
+    archivos.forEach(function (e) {
+      e.rutaCarpetas = ruta.map(function (c) { return c.nombre; }).join('/');
+      e.carpetaId = ruta.length ? ruta[ruta.length - 1].id : null;
+      e.carpetaNombre = ruta.length ? ruta[ruta.length - 1].nombre : '';
+    });
+    var sub = entradas.filter(function (e) { return e.esCarpeta &&
+      !(omitir && omitir[e.id]); });
     
     return Promise.all(sub.map(function (carpeta) {
-      return listarCarpetaDriveApi(carpeta.id, profundidad + 1, vistos);
+      return listarCarpetaDriveApi(carpeta.id, profundidad + 1, vistos,
+        ruta.concat([{ id: carpeta.id, nombre: carpeta.nombre }]), omitir);
     })).then(function (listas) {
       return listas.reduce(function (acum, mas) {
         return acum.concat(mas);
@@ -8490,8 +8497,8 @@ var MENSAJE_DRIVE_BLOQUEADO =
   'necesita el acceso con cuentas de Google (OAuth), que requiere registrar la app ' +
   'en Google Cloud; mientras tanto puedes importar los Excel a mano con el selector ' +
   'de arriba.</div>';
-function listarCarpetaDrive(idCarpeta, profundidad, vistos) {
-  profundidad = profundidad || 0; vistos = vistos || {};
+function listarCarpetaDrive(idCarpeta, profundidad, vistos, ruta, omitir) {
+  profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
   if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
   vistos[idCarpeta] = true;
   return driveNativo('driveFetchText', C.urlCarpetaDrive(idCarpeta)).then(function (r) {
@@ -8500,11 +8507,18 @@ function listarCarpetaDrive(idCarpeta, profundidad, vistos) {
     }
     var entradas = C.parseCarpetaDrive(r.body);
     var archivos = entradas.filter(function (e) { return !e.esCarpeta; });
-    var sub = entradas.filter(function (e) { return e.esCarpeta; });
+    archivos.forEach(function (e) {
+      e.rutaCarpetas = ruta.map(function (c) { return c.nombre; }).join('/');
+      e.carpetaId = ruta.length ? ruta[ruta.length - 1].id : null;
+      e.carpetaNombre = ruta.length ? ruta[ruta.length - 1].nombre : '';
+    });
+    var sub = entradas.filter(function (e) { return e.esCarpeta &&
+      !(omitir && omitir[e.id]); });
     var cadena = Promise.resolve(archivos);
     sub.forEach(function (carpeta) {
       cadena = cadena.then(function (acum) {
-        return listarCarpetaDrive(carpeta.id, profundidad + 1, vistos)
+        return listarCarpetaDrive(carpeta.id, profundidad + 1, vistos,
+          ruta.concat([{ id: carpeta.id, nombre: carpeta.nombre }]), omitir)
           .then(function (mas) { return acum.concat(mas); });
       });
     });
@@ -8683,6 +8697,21 @@ function archivoSinCambiosMeta(a, previo) {
   return !!(a.modifiedTime && previo.modifiedTime &&
     a.modifiedTime === previo.modifiedTime && a.size && previo.size &&
     Number(a.size) === Number(previo.size));
+}
+
+function aniosEnTextoDrive(t) {
+  var out = [], m, re = /20\d\d/g;
+  while ((m = re.exec(String(t || '')))) out.push(Number(m[0]));
+  return out;
+}
+function esArchivoAnioCongelado(a) {
+  var actual = new Date().getFullYear();
+  var enNombre = aniosEnTextoDrive(a.nombre);
+  if (enNombre.length)
+    return Math.max.apply(null, enNombre) < actual;
+  var enRuta = aniosEnTextoDrive(a.rutaCarpetas);
+  return enRuta.length > 0 &&
+    Math.max.apply(null, enRuta) < actual;
 }
 function descargarNativoIncremental(a, previo) {
   return driveNativoArgs('driveFetchFileToCache',
@@ -8968,10 +8997,29 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   function linea(html) { log.innerHTML += html; }
   linea('<p>Revisando ' + (soloSinave
     ? 'la carpeta de descargas SINAVE…' : 'la carpeta compartida de bases…') + '</p>');
-  var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0, total: 0 };
+  var resumen = { bajados: 0, sinCambios: 0, omitidos: 0, fallos: 0, cambios: 0, total: 0, congelados: 0 };
   var tiposSinaveSync = {}, tiposSinaveHoy = {}, tiposSinaveLote = {};
-  return (hayPuenteDrive() ? listarCarpetaDrive(idCarpeta)
-    : listarCarpetaDriveApi(idCarpeta)).then(function (archivos) {
+  var omitirCongeladas = (!soloSinave && opciones.incremental)
+    ? (estado.ajustes.carpetasCongeladas || {}) : null;
+  var carpetasParaCongelar = {};
+  return (hayPuenteDrive()
+    ? listarCarpetaDrive(idCarpeta, 0, {}, [], omitirCongeladas)
+    : listarCarpetaDriveApi(idCarpeta, 0, {}, [], omitirCongeladas)
+  ).then(function (archivos) {
+    
+    if (!soloSinave) {
+      var porCarpeta = {};
+      archivos.forEach(function (a) {
+        if (!a.carpetaId || !/\.xlsx$/i.test(a.nombre)) return;
+        (porCarpeta[a.carpetaId] = porCarpeta[a.carpetaId] || [])
+          .push(a);
+      });
+      Object.keys(porCarpeta).forEach(function (cid) {
+        var lista = porCarpeta[cid];
+        if (lista.length && lista.every(esArchivoAnioCongelado))
+          carpetasParaCongelar[cid] = lista[0].carpetaNombre || '';
+      });
+    }
     var excels = archivos.filter(function (a) {
       return soloSinave ? C.esArchivoSinave(a.nombre)
         : /\.xlsx$/i.test(a.nombre); });
@@ -9061,6 +9109,10 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
       var clasif = C.clasificarArchivoDrive(a.nombre);
       var previo = estado.ajustes.driveArchivos[a.id] || {};
       return { clasif: clasif,
+        congelado: !soloSinave && !!opciones.incremental &&
+          !necesitaReproceso && esArchivoAnioCongelado(a) &&
+          !!(previo.sync || previo.md5 || previo.hashDrive ||
+             previo.etag),
         sinCambios: !clasif.primarioOv &&
           clasif.accion !== 'omitir' &&
           !(soloSinave && opciones.forzarSinave) &&
@@ -9068,6 +9120,21 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           ((!hayPuenteDrive() || opciones.incremental) &&
             archivoSinCambiosMeta(a, previo)) };
     });
+    var nCongelados = plan.filter(function (x) {
+      return x.congelado; }).length;
+    if (nCongelados) {
+      resumen.congelados = nCongelados;
+      var pares = excels.map(function (a, i) {
+        return { a: a, p: plan[i] }; })
+        .filter(function (x) { return !x.p.congelado; });
+      excels = pares.map(function (x) { return x.a; });
+      plan = pares.map(function (x) { return x.p; });
+      resumen.total = excels.length;
+      linea('<p class="t-detalle"><b>' + nCongelados +
+        ' archivo(s) de años anteriores congelados</b> (ya importados; ' +
+        'no se revisan ni se bajan en automático; «Sincronizar ' +
+        'carpeta» los vuelve a revisar).</p>');
+    }
     var descargas = {};
     var tiposSuciosSync = [];
     function iniciarDescarga(i) {
@@ -9234,6 +9301,16 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           'reintenta solo a las 6:30 y 7:00, al abrir la app ' +
           'o al sincronizar de nuevo.</p>');
     }
+    if (!soloSinave && !res.fallos &&
+        Object.keys(carpetasParaCongelar).length) {
+      estado.ajustes.carpetasCongeladas =
+        estado.ajustes.carpetasCongeladas || {};
+      Object.keys(carpetasParaCongelar).forEach(function (cid) {
+        estado.ajustes.carpetasCongeladas[cid] = {
+          nombre: carpetasParaCongelar[cid],
+          fecha: new Date().toISOString() };
+      });
+    }
     estado.ajustes.driveUltimaSync = new Date().toISOString();
     if (!soloSinave && !res.fallos)
       estado.ajustes.driveUltimaSyncComponentes =
@@ -9246,7 +9323,9 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     return guardarAjustes().then(function () {
       linea('<div class="ok-drive"><b>Sincronización terminada.</b> Bajaron ' +
         res.bajados + ' archivo(s), ' + res.cambios + ' base(s) actualizada(s), ' +
-        res.sinCambios + ' sin cambios, ' + res.omitidos + ' omitido(s) por tamaño y ' +
+        res.sinCambios + ' sin cambios, ' + (res.congelados || 0) +
+        ' congelado(s) de años anteriores, ' + res.omitidos +
+        ' omitido(s) por tamaño y ' +
         res.fallos + ' fallo(s).</div>');
       var faltan = [];
       if (!regs('ovitrampas').length)
@@ -11298,7 +11377,10 @@ function bloqueIndicadorSync() {
     ((navigator.onLine === false ? 'Sin internet ahora · ' : 'Con conexión · ') +
     (ultima ? 'Componentes: ' + esc(ultima.slice(0, 16).replace('T', ' '))
       : 'Importa o sincroniza en Importar') +
-    (lote ? ' · Lote SINAVE ' + esc(lote) : ''));
+    (lote ? ' · Lote SINAVE ' + esc(lote) : '') +
+    (Object.keys(estado.ajustes.carpetasCongeladas || {}).length
+      ? ' · Años anteriores congelados (solo se revisan a mano)'
+      : ''));
   return '<div class="indicador-sync ' + clase + '" id="indicador-sync">' +
     '<span class="punto-sync"></span><div><b>Sincronización: ' +
     esc(_syncComponentes.activa ? 'actualizando en segundo plano'
@@ -16366,7 +16448,10 @@ function secImportar() {
     'los Excel de la carpeta de bases y, de la carpeta aparte de SINAVE, las ' +
     'descargas .rar/.txt de Dengue, Zika y Chikungunya. Al abrir la app ' +
     'y en la mañana se sincroniza en automático solo la carpeta SINAVE; ' +
-    'la sincronización completa de bases es manual con este botón. ' +
+    'los componentes se revisan en automático al abrir solo si ' +
+    'cambiaron. Las bases de años anteriores (2023-2025) quedan ' +
+    '<b>congeladas</b>: se bajan una vez y ya no se revisan en ' +
+    'automático; este botón sí las vuelve a revisar. ' +
     'Funciona si la carpeta está compartida como <b>«Cualquiera con el enlace: ' +
     'Lector»</b>. Puedes quitar de la carpeta FORMULAS OV y OVITRAMPAS ' +
     'GEORREFERENCIADAS: solo se necesita PRIMARIO_OV.</p>' +
@@ -17496,11 +17581,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.51';
+var VERSION_APP = '3.52';
 var NOVEDADES_APP = [
-  'En los mapas el municipio filtrado ahora se distingue con borde grueso y relleno tenue, también en la animación y el GIF.',
-  'La animación de avance por semana ya no muestra «Cargando sección» ni brinca: solo se actualiza el mapa.',
-  'El gasto ya dice su unidad clara: nebulización en mililitros (ml) y rociado en predios y larvicida en gramos (g), tal como viene en la base.'];
+  'Sincronización más rápida: las bases de años anteriores (2023-2025) quedan congeladas, se bajan una vez y ya no se revisan ni se vuelven a bajar en automático.',
+  'El año en curso (2026) sigue actualizándose solo cuando un archivo cambia en Drive.',
+  'Si un día necesitas revisar un año anterior, «Sincronizar carpeta» en Importar sí lo vuelve a revisar.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
