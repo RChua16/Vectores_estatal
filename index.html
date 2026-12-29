@@ -445,6 +445,13 @@ td:first-child,th:first-child{min-width:88px}
 @media(max-width:430px){th,td{min-width:68px}td:first-child,th:first-child{min-width:84px}}
 #presentacion{padding-top:calc(26px + env(safe-area-inset-top,0px))}
 .ventana-centrada{padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.bio-rejilla{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.bio-rejilla label{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--gris)}
+.bio-rejilla input{padding:11px;border:1px solid var(--borde);border-radius:11px;font-size:15px;color:var(--texto);background:var(--superficie);width:100%}
+.bio-grupo{margin:8px 0}
+.bio-grafica{width:100%;height:auto;background:var(--superficie);border:1px solid var(--borde);border-radius:14px}
+.bio-firma{width:100%;height:150px;background:#fff;border:1px solid var(--borde);border-radius:12px;touch-action:none}
+.bio-formatos{margin:12px 0}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -7014,7 +7021,8 @@ var estado = {
   catalogoAprendido: {}, 
   existencias: [],
   clima: {},        
-  historialBases: [], 
+  historialBases: [], bioensayos: null,
+  
   seccion: 'inicio'
 };
 function jursActivas() {
@@ -11048,6 +11056,7 @@ function descargarReportePdf() {
 var ROLES_CUENTA = [
   ['jefe', 'Jefe / estatal', 'Todo el estado, indicadores y presentación'],
   ['supervisor', 'Supervisor', 'Sus jurisdicciones y todas las secciones'],
+  ['responsable', 'Responsable de la Unidad', 'Unidad de Investigación Entomológica y Bioensayos'],
   ['tecnico', 'Técnico de campo', 'Su zona, pendientes y trabajo de campo']];
 function registroCuenta() {
   if (!estado.ajustes.registro) estado.ajustes.registro = {
@@ -11524,6 +11533,7 @@ var INFO_SECCIONES = {
   larvario: ['💧', 'Manzanas y control', 'campo', '#e7defc'],
   entomologia: ['🔬', 'Encuesta y verificación', 'analisis', '#dff3e4'],
   entomovirologia: ['🧬', 'Colectas y laboratorio', 'analisis', '#fff0cf'],
+  bioensayos: ['🧪', 'Pruebas de la Unidad · acceso restringido', 'analisis', '#e0f2f1'],
   indicadores: ['📊', 'Metas, mapas y reporte', 'analisis', '#dcecff'],
   insumos: ['🧪', 'Existencias y caducidades', 'gestion', '#ffe0d6'],
   consulta: ['🤖', 'Pregunta en palabras simples', 'analisis', '#e0f2f1'],
@@ -16654,18 +16664,856 @@ function secAjustes() {
   return html;
 }
 
-var SECCIONES = [
-  ['inicio', 'Inicio', secInicio], ['casos', 'Hotspots', secCasos], ['phmr', 'PHMR', secPHMR], ['sinave', 'SINAVE', secSinave],
-  ['nebulizacion', 'Nebulización', secNebulizacion], ['rociado', 'Rociado', secRociado],
-  ['larvario', 'Larvario', secLarvario], ['entomologia', 'Entomología', secEntomologia],
-  ['entomovirologia', 'Entomovirología', secEntomovirologia], ['indicadores', 'Indicadores', secIndicadores],
-  ['insumos', 'Insumos', secInsumos], ['consulta', 'Consulta IA', secConsulta],
-  ['importar', 'Importar', secImportar], ['ajustes', 'Ajustes', secAjustes]
-];
-var cacheSecciones = {};
-var _renderSeq = 0;
-var _seccionRenderizada = null;
 
+var BIO_TIPOS = {
+  lineales: { nombre: 'Pruebas lineales', icono: '📏',
+    detalle: 'Penetración de nebulización · jaulas J1–J10 cada 10 m',
+    oficial: 'PRUEBAS LINEALES DE PENETRACIÓN DE LA NEBULIZACIÓN',
+    campos: [['estado','Estado'],['municipio','Municipio'],
+      ['localidad','Localidad'],['lugar','Lugar de la prueba'],
+      ['altitud','Altitud'],['se','SE'],
+      ['numeroPrueba','Número de prueba'],
+      ['especie','Mosquitos expuestos (especie)'],['edad','Edad'],
+      ['alimentacion','Alimentación sanguínea'],
+      ['generacion','Parental / filial'],
+      ['insecticida','Insecticida'],['maquina','Máquina'],
+      ['descarga','Descarga'],['rpm','RPM'],
+      ['tamanoGota','Tamaño de gota'],
+      ['velocidad','Velocidad del vehículo'],
+      ['dosis','Dosis'],['lote','Lote'],['caducidad','Caducidad'],
+      ['tempInicio','Temperatura inicio'],['temp30','Temperatura 30 min'],
+      ['tempFinal','Temperatura final'],['humInicio','Humedad inicio'],
+      ['hum30','Humedad 30 min'],['humFinal','Humedad final'],
+      ['viento','Viento (dirección/intensidad)'],
+      ['totalPapel','TOTAL del papel (para validar)']],
+    lecturas: 'lineales', ejeX: 'Distancia (m)' },
+  larvicidas: { nombre: 'Efectividad de larvicidas', icono: '🦟',
+    detalle: 'Recipientes 1–5 + control · residualidad por días',
+    oficial: 'PRUEBAS DE EFECTIVIDAD BIOLÓGICA DE LARVICIDAS',
+    campos: [['folio','Folio'],['numeroPrueba','Número de prueba'],
+      ['unidad','Unidad'],['estado','Estado'],['localidad','Localidad'],
+      ['especie','Especie'],['generacion','Generación F1 / parental'],
+      ['desarrollo','Estado de desarrollo'],['alimento','Alimento'],
+      ['insecticida','Insecticida'],
+      ['recambio','% recambio de agua'],
+      ['fechaAplicacion','Fecha de aplicación'],
+      ['fechasRecambio','Fechas de recambios'],
+      ['condicion','Condición con/sin recambio'],
+      ['tempCuarto','Temperatura del cuarto'],
+      ['tempAgua','Temperatura del agua'],['humedad','Humedad %']],
+    lecturas: 'larvicidas', ejeX: 'Días' },
+  termo: { nombre: 'Termonebulización int./ext.', icono: '💨',
+    detalle: 'Penetración en interiores y exteriores por ubicación',
+    oficial: 'PRUEBAS DE EFECTIVIDAD DE LA NEBULIZACIÓN · EVALUACIÓN DE INTERIORES Y EXTERIORES',
+    campos: [['estado','Estado'],['municipio','Municipio'],
+      ['localidad','Localidad'],['colonia','Colonia'],['se','SE'],
+      ['lugar','Lugar de la prueba'],['especie','Especie expuesta'],
+      ['procedencia','Procedencia (localidad y fuente de captura)'],
+      ['lote','Lote'],['caducidad','Fecha de caducidad'],
+      ['insecticida','Insecticida'],
+      ['ingrediente','Ingrediente activo'],['dosis','Dosis'],
+      ['equipo','Marca del equipo aplicador'],
+      ['horaInicio','Hora de inicio'],['temperatura','Temperatura'],
+      ['humedad','Humedad'],['tipoPrueba','Tipo de prueba'],
+      ['totalPapel','TOTAL del papel (para validar)']],
+    lecturas: 'termo', ejeX: 'Ubicación de jaula' },
+  sustratos: { nombre: 'Sustratos · conos OMS', icono: '🧪',
+    detalle: 'Residualidad 1–120 días · 4 localidades',
+    oficial: 'PRUEBA DE RESIDUALIDAD CON CONOS DE LA OMS',
+    campos: [['tipoEnsayo','Tipo de ensayo'],
+      ['equipo','Equipo utilizado'],['idEquipo','ID del equipo'],
+      ['boquilla','Boquilla'],['descarga','Tasa de descarga'],
+      ['presion','Presión del equipo (PSI)'],['mezcla','Mezcla'],
+      ['sustrato','Características del sustrato'],
+      ['especie','Especie expuesta'],
+      ['exposicion','Tiempo de exposición'],
+      ['hembrasCono','Hembras por cono'],
+      ['diasPost','Días post-rociado'],
+      ['insecticida','Nombre comercial'],
+      ['ingrediente','Ingrediente activo'],
+      ['fechaImpregnacion','Fecha de impregnación'],
+      ['horaImpregnacion','Horario de impregnación'],
+      ['humImpregnacion','% Hr impregnación'],
+      ['tempImpregnacion','Temperatura de impregnación'],
+      ['localidad','Localidad principal']],
+    lecturas: 'sustratos', ejeX: 'Días post-rociado' },
+  inhibidores: { nombre: 'Inhibidores de crecimiento', icono: '🐛',
+    detalle: '5 recipientes + control · larvas, pupas y adultos',
+    oficial: 'PRUEBAS DE EFECTIVIDAD BIOLÓGICA DE REGULADORES DE CRECIMIENTO',
+    campos: [['numeroPrueba','Número de prueba'],['unidad','Unidad de Bioensayo'],
+      ['area','Información del área a evaluar'],['estado','Estado'],
+      ['localidad','Localidad'],['especie','Especie probada'],
+      ['generacion','Generación F1 / parental'],
+      ['desarrollo','Estado de desarrollo'],
+      ['alimento','Tipo de alimento para larvas'],
+      ['insecticida','Insecticida probado'],
+      ['recambio','Porcentaje de recambio de agua'],
+      ['tempAgua','Temperatura del agua'],['humedad','% humedad relativa'],
+      ['tempCuarto','Temperatura del cuarto']],
+    lecturas: 'inhibidores', ejeX: 'Día de exposición' }
+};
+var BIO_UBICACIONES_TERMO = ['1 Patio anterior','2 Patio posterior',
+  '3 Vegetación','4 Techo','5 Pared/obstáculo','6 Estancia',
+  '7 Recámara','8 Cocina','9 Baño','10 Otros'];
+var BIO_DIAS_SUSTRATO = [1,7,15,30,45,60,75,90,105,120];
+var BIO_PERIODOS_LARV = [0,7,15,30,60];
+var BIO_PERIODOS_INH = [1,20,40];
+var BIO_OBS_INH = ['inicial','24 h','48 h','4 días','6 días','8 días',
+  '10 días','12 días','14 días','16 días','18 días','20 días'];
+var _bioVista = 'inicio'; 
+var _bioTipoCaptura = 'lineales';
+var _bioPendienteConfirmar = null;
+var _bioComparacion = null;
+var _bioFechaRegistro = '';
+var _bioOcrTexto = '';
+function bioDatos() {
+  if (!estado.bioensayos) estado.bioensayos = { pruebas: [],
+    comparativas: [], bitacora: [], umbral: 80, carpeta: '',
+    firmaResponsable: '', firmaSupervisor: '',
+    reporte: { titulo: '', responsable: '', conclusiones: '' } };
+  var b = estado.bioensayos;
+  if (!Array.isArray(b.pruebas)) b.pruebas = [];
+  if (!Array.isArray(b.comparativas)) b.comparativas = [];
+  if (!Array.isArray(b.bitacora)) b.bitacora = [];
+  if (!b.reporte) b.reporte = { titulo: '', responsable: '', conclusiones: '' };
+  return b;
+}
+function guardarBio() {
+  return kvSet('bioensayos', bioDatos())
+    .catch(function () {  });
+}
+function puedeBioensayos() {
+  if (!registroAprobado()) return false;
+  return esAprobadorRegistro() ||
+    ['jefe','supervisor','responsable'].indexOf(rolCuenta()) >= 0;
+}
+function bioUsuario() {
+  return { nombre: nombrePerfil() || registroCuenta().nombre || 'Usuario',
+    correo: correoRegistro() || '', rol: rolCuenta() };
+}
+function bioBitacora(accion, pruebaId, detalle) {
+  var b = bioDatos(), u = bioUsuario();
+  b.bitacora.unshift({ fecha: new Date().toISOString(), usuario: u.nombre,
+    correo: u.correo, rol: u.rol, accion: accion,
+    pruebaId: pruebaId || '', detalle: detalle || '' });
+  b.bitacora = b.bitacora.slice(0, 500);
+}
+function bioNum(v) {
+  if (v == null || v === '') return null;
+  var n = Number(String(v).replace(',', '.'));
+  return isFinite(n) ? n : null;
+}
+function bioPct(muertos, expuestos) {
+  if (muertos == null || !expuestos) return null;
+  return muertos / expuestos * 100;
+}
+
+function bioCorregida(mortalidad, testigo) {
+  if (mortalidad == null) return null;
+  if (testigo == null || testigo < 5) return mortalidad;
+  if (testigo >= 100) return null;
+  var c = (mortalidad - testigo) / (100 - testigo) * 100;
+  return Math.max(0, Math.min(100, c));
+}
+function bioPromedio(valores) {
+  var v = valores.filter(function (x) { return x != null; });
+  return v.length ? v.reduce(function (a, x) { return a + x; }, 0) / v.length
+    : null;
+}
+function bioSeriePrueba(p) {
+  var L = p.lecturas || {}, serie = [];
+  function val(clave) { return bioNum(L[clave]); }
+  if (p.tipo === 'lineales') {
+    var testigo = bioPct(val('testigo_muertos24'), val('testigo_expuestos'));
+    for (var j = 1; j <= 10; j++) {
+      var m = bioPct(val('j' + j + '_muertos24'), val('j' + j + '_expuestos'));
+      if (m != null) serie.push({ x: j * 10, etiqueta: 'J' + j + ' · ' +
+        (j * 10) + ' m', valor: bioCorregida(m, testigo), crudo: m });
+    }
+    return { serie: serie, testigo: testigo, unidad: '% mortalidad 24 h' };
+  }
+  if (p.tipo === 'larvicidas') {
+    var testigoL = null;
+    BIO_PERIODOS_LARV.forEach(function (d) {
+      var control = bioPct(val('p' + d + '_control_muertos'),
+        val('p' + d + '_control_expuestos'));
+      if (control != null) testigoL = control;
+      var vals = [];
+      for (var r = 1; r <= 5; r++)
+        vals.push(bioPct(val('p' + d + '_r' + r + '_muertos'),
+          val('p' + d + '_r' + r + '_expuestos')));
+      var prom = bioPromedio(vals);
+      if (prom != null) serie.push({ x: d, etiqueta: d === 0 ? 't0' : d + ' días',
+        valor: bioCorregida(prom, control), crudo: prom });
+    });
+    return { serie: serie, testigo: testigoL, unidad: '% mortalidad' };
+  }
+  if (p.tipo === 'termo') {
+    var tInt = bioPct(val('testigoInt_muertos24'), val('testigoInt_expuestos'));
+    var tExt = bioPct(val('testigoExt_muertos24'), val('testigoExt_expuestos'));
+    BIO_UBICACIONES_TERMO.forEach(function (u, i) {
+      var m = bioPct(val('u' + (i + 1) + '_muertos24'),
+        val('u' + (i + 1) + '_expuestos'));
+      if (m != null) serie.push({ x: i + 1, etiqueta: u,
+        valor: bioCorregida(m, i < 5 ? tExt : tInt), crudo: m });
+    });
+    return { serie: serie, testigo: bioPromedio([tInt, tExt]),
+      unidad: '% mortalidad 24 h' };
+  }
+  if (p.tipo === 'sustratos') {
+    var testigoS = null;
+    BIO_DIAS_SUSTRATO.forEach(function (d) {
+      var vals = [], controles = [];
+      for (var loc = 1; loc <= 4; loc++) {
+        controles.push(bioPct(val('loc' + loc + '_d' + d + '_testigo_muertos24'),
+          val('loc' + loc + '_d' + d + '_testigo_expuestos')));
+        for (var cono = 1; cono <= 4; cono++)
+          vals.push(bioPct(val('loc' + loc + '_d' + d + '_c' + cono + '_muertos24'),
+            val('loc' + loc + '_d' + d + '_c' + cono + '_expuestos')));
+      }
+      var control = bioPromedio(controles);
+      if (control != null) testigoS = control;
+      var prom = bioPromedio(vals);
+      if (prom != null) serie.push({ x: d, etiqueta: d + ' días',
+        valor: bioCorregida(prom, control), crudo: prom });
+    });
+    return { serie: serie, testigo: testigoS,
+      unidad: '% mortalidad 24 h' };
+  }
+  if (p.tipo === 'inhibidores') {
+    BIO_PERIODOS_INH.forEach(function (d) {
+      var ultima = BIO_OBS_INH.length - 1;
+      var adultosControl = val('p' + d + '_control_o' + ultima + '_adultos');
+      var adultos = [];
+      for (var r = 1; r <= 5; r++)
+        adultos.push(val('p' + d + '_r' + r + '_o' + ultima + '_adultos'));
+      var prom = bioPromedio(adultos);
+      if (prom != null && adultosControl)
+        serie.push({ x: d, etiqueta: 'Día ' + d,
+          valor: Math.max(0, Math.min(100,
+            100 * (1 - prom / adultosControl))), crudo: prom });
+    });
+    return { serie: serie, testigo: null,
+      unidad: '% inhibición de emergencia' };
+  }
+  return { serie: serie, testigo: null, unidad: '%' };
+}
+function bioValidar(p) {
+  var errores = [], avisos = [], L = p.lecturas || {};
+  if (!p.fecha) errores.push('Falta la fecha de la prueba.');
+  if (!String((p.campos || {}).insecticida || '').trim())
+    avisos.push('Sin insecticida registrado: la comparación entre insecticidas lo necesita.');
+  Object.keys(L).forEach(function (clave) {
+    var n = bioNum(L[clave]);
+    if (n != null && n < 0) errores.push('Valor negativo en ' + clave + '.');
+    if (/_muertos/.test(clave) && n != null) {
+      var exp = bioNum(L[clave.replace(/_muertos.*$/, '_expuestos')]);
+      if (exp != null && n > exp)
+        errores.push('Muertos (' + n + ') mayores que expuestos (' + exp +
+          ') en ' + clave + '.');
+    }
+  });
+  var calculo = bioSeriePrueba(p);
+  if (!calculo.serie.length)
+    avisos.push('Aún no hay lecturas suficientes para calcular la gráfica.');
+  if (calculo.testigo != null && calculo.testigo > 20)
+    errores.push('Testigo/control en ' + fmt(calculo.testigo, 1) +
+      ' % (>20 %): la prueba queda marcada por revisar, no se da por válida.');
+  else if (calculo.testigo != null && calculo.testigo >= 5)
+    avisos.push('Testigo en ' + fmt(calculo.testigo, 1) +
+      ' %: se aplicó corrección de Abbott.');
+  var totalPapel = bioNum((p.campos || {}).totalPapel);
+  if (totalPapel != null) {
+    var suma = 0, hay = false;
+    Object.keys(L).forEach(function (clave) {
+      if (/muertos24$/.test(clave) && clave.indexOf('testigo') < 0) {
+        var n = bioNum(L[clave]); if (n != null) { suma += n; hay = true; }
+      }
+    });
+    if (hay && suma !== totalPapel)
+      avisos.push('El TOTAL del papel dice ' + totalPapel +
+        ' pero las jaulas suman ' + suma + ' muertos a 24 h; se guarda el recalculado.');
+  }
+  var duplicada = bioDatos().pruebas.some(function (otra) {
+    return otra.id !== p.id && otra.tipo === p.tipo &&
+      otra.fecha === p.fecha &&
+      String((otra.campos || {}).insecticida || '').toLowerCase() ===
+        String((p.campos || {}).insecticida || '').toLowerCase() &&
+      String((otra.campos || {}).localidad || '') ===
+        String((p.campos || {}).localidad || '');
+  });
+  if (duplicada)
+    avisos.push('Parece duplicada: ya hay una prueba igual (tipo, fecha, insecticida y localidad).');
+  return { errores: errores, avisos: avisos, calculo: calculo };
+}
+function bioResumenPrueba(p) {
+  var c = bioSeriePrueba(p), umbral = bioDatos().umbral || 80;
+  var ultimo = c.serie[c.serie.length - 1];
+  var bajoUmbral = c.serie.filter(function (s) { return s.valor < umbral; })[0];
+  return { calculo: c, ultimo: ultimo, umbral: umbral,
+    bajoUmbral: bajoUmbral,
+    texto: ultimo ? fmt(ultimo.valor, 1) + ' % en ' + ultimo.etiqueta
+      : 'sin lecturas' };
+}
+function bioLecturasProgramadas(p) {
+  var base = new Date(p.fecha + 'T' + (p.hora || '08:00') + ':00');
+  if (isNaN(base)) return [];
+  var defs = {
+    lineales: [[0.5,'Caídos / 30 min'],[12,'Muertos 12 h'],[24,'Muertos 24 h']],
+    larvicidas: [[24,'Lectura 24 h'],[48,'Lectura 48 h'],
+      [24*7,'Periodo 7 días'],[24*15,'Periodo 15 días'],
+      [24*30,'Periodo 30 días'],[24*60,'Periodo 60 días']],
+    termo: [[0.5,'Lectura 30 min'],[12,'Lectura 12 h'],[24,'Lectura 24 h']],
+    sustratos: BIO_DIAS_SUSTRATO.map(function (d) {
+      return [24 * d, 'Exposición ' + d + ' días (30 min y 24 h)']; }),
+    inhibidores: [[24,'Observación 24 h'],[48,'Observación 48 h'],
+      [24*20,'Periodo día 20'],[24*40,'Periodo día 40']]
+  }[p.tipo] || [];
+  return defs.map(function (d) {
+    return { pruebaId: p.id, tipo: p.tipo, etiqueta: d[1],
+      cuando: new Date(base.getTime() + d[0] * 3600000) };
+  });
+}
+function bioProximasLecturas() {
+  var ahora = Date.now(), lista = [];
+  bioDatos().pruebas.forEach(function (p) {
+    if (p.estado === 'completa') return;
+    bioLecturasProgramadas(p).forEach(function (l) {
+      l.prueba = p;
+      l.vencida = l.cuando.getTime() < ahora;
+      lista.push(l);
+    });
+  });
+  return lista.sort(function (a, b) { return a.cuando - b.cuando; })
+    .filter(function (l) {
+      return l.cuando.getTime() > ahora - 48 * 3600000; }).slice(0, 20);
+}
+function revisarAvisosBioensayos() {
+  if (!puedeBioensayos()) return;
+  var vencidas = bioProximasLecturas().filter(function (l) { return l.vencida; });
+  if (!vencidas.length) return;
+  var llave = vencidas.map(function (l) {
+    return l.pruebaId + l.etiqueta; }).join('|');
+  try {
+    if (localStorage.getItem('tv-bio-avisos') === llave) return;
+    localStorage.setItem('tv-bio-avisos', llave);
+  } catch (e) {}
+  notificar('Bioensayos · lecturas por hacer',
+    vencidas.length + ' lectura(s) vencida(s): ' +
+    vencidas.slice(0, 3).map(function (l) {
+      return BIO_TIPOS[l.tipo].nombre + ' · ' + l.etiqueta; }).join('; '),
+    771);
+}
+function bioInputLectura(clave, etiqueta, valor) {
+  return '<label>' + esc(etiqueta) + '<input type="number" min="0" step="any" ' +
+    'inputmode="decimal" data-bio-lectura="' + clave + '" value="' +
+    esc(valor == null ? '' : valor) + '"></label>';
+}
+function bioHtmlLecturas(tipo, lecturas) {
+  var L = lecturas || {}, html = '';
+  function grupo(titulo, interior) {
+    return '<details class="desplegable bio-grupo"><summary>' + esc(titulo) +
+      '</summary><div class="bio-rejilla">' + interior + '</div></details>';
+  }
+  if (tipo === 'lineales') {
+    for (var j = 1; j <= 10; j++)
+      html += grupo('J' + j + ' · ' + (j * 10) + ' m',
+        bioInputLectura('j' + j + '_expuestos', 'Expuestos', L['j' + j + '_expuestos']) +
+        bioInputLectura('j' + j + '_caidos', 'Caídos al final', L['j' + j + '_caidos']) +
+        bioInputLectura('j' + j + '_muertos12', 'Muertos 12 h', L['j' + j + '_muertos12']) +
+        bioInputLectura('j' + j + '_muertos24', 'Muertos 24 h', L['j' + j + '_muertos24']));
+    html += grupo('Jaula testigo',
+      bioInputLectura('testigo_expuestos', 'Expuestos', L.testigo_expuestos) +
+      bioInputLectura('testigo_muertos24', 'Muertos 24 h', L.testigo_muertos24));
+  } else if (tipo === 'larvicidas') {
+    BIO_PERIODOS_LARV.forEach(function (d) {
+      var interior = '';
+      for (var r = 1; r <= 5; r++)
+        interior += bioInputLectura('p' + d + '_r' + r + '_expuestos',
+          'Recipiente ' + r + ' expuestos', L['p' + d + '_r' + r + '_expuestos']) +
+          bioInputLectura('p' + d + '_r' + r + '_muertos',
+            'Recipiente ' + r + ' muertos', L['p' + d + '_r' + r + '_muertos']);
+      interior += bioInputLectura('p' + d + '_control_expuestos',
+        'Control expuestos', L['p' + d + '_control_expuestos']) +
+        bioInputLectura('p' + d + '_control_muertos', 'Control muertos',
+          L['p' + d + '_control_muertos']);
+      html += grupo(d === 0 ? 'Periodo t0 (inicio, 24 y 48 h)' :
+        'Periodo ' + d + ' días', interior);
+    });
+  } else if (tipo === 'termo') {
+    BIO_UBICACIONES_TERMO.forEach(function (u, i) {
+      var n = i + 1;
+      html += grupo(u + (i < 5 ? ' · exterior' : ' · interior'),
+        bioInputLectura('u' + n + '_expuestos', 'Expuestos', L['u' + n + '_expuestos']) +
+        bioInputLectura('u' + n + '_muertos30', 'Muertos 30 min', L['u' + n + '_muertos30']) +
+        bioInputLectura('u' + n + '_muertos12', 'Muertos 12 h', L['u' + n + '_muertos12']) +
+        bioInputLectura('u' + n + '_muertos24', 'Muertos 24 h', L['u' + n + '_muertos24']));
+    });
+    html += grupo('Testigos',
+      bioInputLectura('testigoInt_expuestos', 'Testigo interior expuestos', L.testigoInt_expuestos) +
+      bioInputLectura('testigoInt_muertos24', 'Testigo interior muertos 24 h', L.testigoInt_muertos24) +
+      bioInputLectura('testigoExt_expuestos', 'Testigo exterior expuestos', L.testigoExt_expuestos) +
+      bioInputLectura('testigoExt_muertos24', 'Testigo exterior muertos 24 h', L.testigoExt_muertos24));
+  } else if (tipo === 'sustratos') {
+    for (var loc = 1; loc <= 4; loc++) {
+      var interiorLoc = '';
+      BIO_DIAS_SUSTRATO.forEach(function (d) {
+        var interior = '';
+        for (var cono = 1; cono <= 4; cono++)
+          interior += bioInputLectura('loc' + loc + '_d' + d + '_c' + cono + '_expuestos',
+            'Cono ' + cono + ' expuestos', L['loc' + loc + '_d' + d + '_c' + cono + '_expuestos']) +
+            bioInputLectura('loc' + loc + '_d' + d + '_c' + cono + '_muertos30',
+              'Cono ' + cono + ' muertos 30 min', L['loc' + loc + '_d' + d + '_c' + cono + '_muertos30']) +
+            bioInputLectura('loc' + loc + '_d' + d + '_c' + cono + '_muertos24',
+              'Cono ' + cono + ' muertos 24 h', L['loc' + loc + '_d' + d + '_c' + cono + '_muertos24']);
+        interior += bioInputLectura('loc' + loc + '_d' + d + '_testigo_expuestos',
+          'Testigo expuestos', L['loc' + loc + '_d' + d + '_testigo_expuestos']) +
+          bioInputLectura('loc' + loc + '_d' + d + '_testigo_muertos24',
+            'Testigo muertos 24 h', L['loc' + loc + '_d' + d + '_testigo_muertos24']);
+        interiorLoc += grupo(d + ' días', interior);
+      });
+      html += grupo('Localidad ' + loc, interiorLoc);
+    }
+  } else if (tipo === 'inhibidores') {
+    BIO_PERIODOS_INH.forEach(function (d) {
+      var interiorP = '';
+      BIO_OBS_INH.forEach(function (obs, oi) {
+        var interior = '';
+        for (var r = 1; r <= 5; r++)
+          interior += bioInputLectura('p' + d + '_r' + r + '_o' + oi + '_larvas',
+            'Recipiente ' + r + ' larvas', L['p' + d + '_r' + r + '_o' + oi + '_larvas']) +
+            bioInputLectura('p' + d + '_r' + r + '_o' + oi + '_pupas',
+              'Recipiente ' + r + ' pupas', L['p' + d + '_r' + r + '_o' + oi + '_pupas']) +
+            bioInputLectura('p' + d + '_r' + r + '_o' + oi + '_adultos',
+              'Recipiente ' + r + ' adultos', L['p' + d + '_r' + r + '_o' + oi + '_adultos']);
+        interior += bioInputLectura('p' + d + '_control_o' + oi + '_larvas',
+          'Control larvas', L['p' + d + '_control_o' + oi + '_larvas']) +
+          bioInputLectura('p' + d + '_control_o' + oi + '_pupas',
+            'Control pupas', L['p' + d + '_control_o' + oi + '_pupas']) +
+          bioInputLectura('p' + d + '_control_o' + oi + '_adultos',
+            'Control adultos', L['p' + d + '_control_o' + oi + '_adultos']);
+        interiorP += grupo('Observación ' + obs, interior);
+      });
+      html += grupo('Periodo día ' + d + ' · 5 recipientes + control', interiorP);
+    });
+  }
+  return html;
+}
+function bioLeerFormulario() {
+  var tipo = ($('#bio-tipo') || {}).value || _bioTipoCaptura;
+  var campos = {}, lecturas = {};
+  $$('[data-bio-campo]').forEach(function (el) {
+    campos[el.dataset.bioCampo] = el.value.trim(); });
+  $$('[data-bio-lectura]').forEach(function (el) {
+    if (el.value !== '') lecturas[el.dataset.bioLectura] = el.value; });
+  return { id: _bioPendienteConfirmar && _bioPendienteConfirmar.id ||
+      'bio-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    tipo: tipo, fecha: ($('#bio-fecha') || {}).value || '',
+    hora: ($('#bio-hora') || {}).value || '08:00',
+    estado: ($('#bio-estado') || {}).value || 'en-lectura',
+    campos: campos, lecturas: lecturas,
+    creadoPor: bioUsuario(), actualizado: new Date().toISOString(),
+    sincronizado: false };
+}
+function dibujarGraficaBio(canvas, series, umbral, titulo) {
+  if (!canvas) return;
+  var W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
+  var oscuro = document.documentElement.getAttribute('data-tema') === 'oscuro' &&
+    !canvas.dataset.exportando;
+  ctx.fillStyle = oscuro ? '#142428' : '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  var margenI = Math.round(W * 0.09), margenD = Math.round(W * 0.03),
+    margenS = Math.round(H * 0.16), margenB = Math.round(H * 0.16);
+  var ancho = W - margenI - margenD, alto = H - margenS - margenB;
+  var puntos = [];
+  series.forEach(function (s) { puntos = puntos.concat(s.puntos); });
+  var maxX = Math.max.apply(null, puntos.map(function (p) { return p.x; })
+    .concat([1]));
+  function X(x) { return margenI + ancho * x / maxX; }
+  function Y(y) { return margenS + alto * (1 - Math.max(0, Math.min(100, y)) / 100); }
+  ctx.fillStyle = oscuro ? '#e8f2f3' : '#17323a';
+  ctx.font = 'bold ' + Math.round(H * 0.045) + 'px Inter, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(titulo || 'Bioensayos', margenI, Math.round(H * 0.08));
+  ctx.strokeStyle = oscuro ? '#2a444b' : '#d7e2e4';
+  ctx.fillStyle = oscuro ? '#a7bcc0' : '#5a6b72';
+  ctx.font = Math.round(H * 0.032) + 'px Inter, sans-serif';
+  [0, 25, 50, 75, 100].forEach(function (y) {
+    ctx.beginPath(); ctx.moveTo(margenI, Y(y));
+    ctx.lineTo(margenI + ancho, Y(y)); ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(y + ' %', margenI - 8, Y(y) + 4);
+  });
+  if (umbral != null) {
+    ctx.strokeStyle = '#ef6c00'; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(margenI, Y(umbral));
+    ctx.lineTo(margenI + ancho, Y(umbral)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ef6c00'; ctx.textAlign = 'right';
+    ctx.fillText('Umbral ' + umbral + ' %', margenI + ancho, Y(umbral) - 6);
+  }
+  var colores = ['#0e7c86', '#e65100', '#5e35b1', '#2e7d32'];
+  series.forEach(function (s, si) {
+    ctx.strokeStyle = colores[si % colores.length];
+    ctx.fillStyle = colores[si % colores.length];
+    ctx.lineWidth = Math.max(2, Math.round(H * 0.006));
+    ctx.beginPath();
+    s.puntos.forEach(function (p, i) {
+      if (i === 0) ctx.moveTo(X(p.x), Y(p.valor));
+      else ctx.lineTo(X(p.x), Y(p.valor));
+    });
+    ctx.stroke();
+    s.puntos.forEach(function (p) {
+      ctx.beginPath();
+      ctx.arc(X(p.x), Y(p.valor), Math.max(3, H * 0.008), 0, 7);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = oscuro ? '#a7bcc0' : '#5a6b72';
+      ctx.fillText(p.etiqueta, X(p.x), H - Math.round(H * 0.06));
+      ctx.fillStyle = colores[si % colores.length];
+    });
+    ctx.textAlign = 'left';
+    ctx.fillText('■ ' + s.nombre, margenI + si * Math.round(W * 0.34),
+      Math.round(H * 0.13));
+  });
+  if (!puntos.length) {
+    ctx.fillStyle = oscuro ? '#a7bcc0' : '#5a6b72';
+    ctx.textAlign = 'center';
+    ctx.fillText('Sin lecturas todavía', W / 2, H / 2);
+  }
+}
+function descargarGraficaBioHQ(ancho, alto) {
+  if (!_bioComparacion) { alert('Primero genera la comparación.'); return; }
+  var c = document.createElement('canvas');
+  c.width = ancho; c.height = alto; c.dataset.exportando = '1';
+  dibujarGraficaBio(c, _bioComparacion.series, bioDatos().umbral,
+    _bioComparacion.titulo);
+  var nombre = 'bioensayos-grafica-' + ancho + 'x' + alto + '-' +
+    C.fechaHoyLocal() + '.png';
+  var dataUrl = c.toDataURL('image/png');
+  if (window.TableroNative && window.TableroNative.guardarImagen) {
+    alert(window.TableroNative.guardarImagen(dataUrl.split(',')[1], nombre) ||
+      'Imagen guardada en la galería.');
+    return;
+  }
+  var a = document.createElement('a');
+  a.href = dataUrl; a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function bioCsv(pruebas) {
+  var filas = [['Fecha','Hora','Tipo','Insecticida','Localidad','Estado',
+    'Resultado','Testigo %','Creado por','Rol']];
+  pruebas.forEach(function (p) {
+    var r = bioResumenPrueba(p);
+    filas.push([p.fecha, p.hora, BIO_TIPOS[p.tipo].nombre,
+      (p.campos || {}).insecticida || '', (p.campos || {}).localidad || '',
+      p.estado, r.texto,
+      r.calculo.testigo == null ? '' : fmt(r.calculo.testigo, 1),
+      (p.creadoPor || {}).nombre || '', (p.creadoPor || {}).rol || '']);
+  });
+  return '\ufeff' + filas.map(function (f) {
+    return f.map(function (c) {
+      return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';');
+  }).join('\r\n');
+}
+function bioReplicaOficial(p) {
+  var def = BIO_TIPOS[p.tipo], r = bioResumenPrueba(p);
+  var filasCampos = def.campos.map(function (c) {
+    return '<tr><th>' + esc(c[1]) + '</th><td>' +
+      esc((p.campos || {})[c[0]] || '') + '</td></tr>'; }).join('');
+  var filasSerie = r.calculo.serie.map(function (s) {
+    return '<tr><td>' + esc(s.etiqueta) + '</td><td>' +
+      fmt(s.crudo, 1) + ' %</td><td>' + fmt(s.valor, 1) + ' %</td></tr>';
+  }).join('');
+  var html = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">' +
+    '<title>' + esc(def.oficial) + '</title><style>' +
+    'body{font-family:Arial,sans-serif;margin:32px;color:#17323a}' +
+    'h1{font-size:17px;text-align:center}h2{font-size:13px;text-align:center;color:#095a62}' +
+    'table{border-collapse:collapse;width:100%;margin:14px 0}' +
+    'th,td{border:1px solid #9db8bc;padding:6px 8px;text-align:left;font-size:12px}' +
+    'th{background:#eef5f5;width:38%}.firmas{display:flex;gap:40px;margin-top:48px}' +
+    '.firma{flex:1;text-align:center}.firma img{max-height:90px}' +
+    '.linea{border-top:1px solid #17323a;padding-top:6px}</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#095a62">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Vectores Estatal">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<script>
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</head><body>' +
+    '<h2>SECRETARÍA DE SALUD · CENAPRECE · VECTORES ESTATAL</h2><h1>' +
+    esc(def.oficial) + '</h1><p>Fecha: <b>' + esc(p.fecha) + '</b> · Hora: ' +
+    esc(p.hora) + ' · Estado: ' + esc(p.estado) + '</p>' +
+    '<table>' + filasCampos + '</table>' +
+    '<h3>Resultados calculados (' + esc(r.calculo.unidad) + ')</h3>' +
+    '<table><tr><th>Punto</th><th>Crudo</th><th>Corregido por testigo</th></tr>' +
+    filasSerie + '</table>' +
+    '<p>Testigo/control: ' + (r.calculo.testigo == null ? '—' :
+      fmt(r.calculo.testigo, 1) + ' %') + ' · Umbral: ' + r.umbral + ' %' +
+    (r.bajoUmbral ? ' · Bajó del umbral en ' + esc(r.bajoUmbral.etiqueta) : '') +
+    '</p><div class="firmas"><div class="firma">' +
+    (bioDatos().firmaResponsable ? '<img src="' + bioDatos().firmaResponsable + '">' : '') +
+    '<div class="linea">Responsable de la Unidad</div></div>' +
+    '<div class="firma">' +
+    (bioDatos().firmaSupervisor ? '<img src="' + bioDatos().firmaSupervisor + '">' : '') +
+    '<div class="linea">Supervisor estatal o federal</div></div></div>' +
+    '<p>Generado por Vectores Estatal · Bioensayos. Documento editable: ' +
+    'ábrelo y ajústalo antes de imprimir/firmar.</p></body></html>';
+  descargarTextoArchivo(html, 'bioensayo-' + p.tipo + '-' + p.fecha + '.html',
+    'text/html;charset=utf-8');
+  bioBitacora('Réplica oficial descargada', p.id, def.nombre);
+  guardarBio();
+}
+function bioPdfBytes(lineas, imagenJpeg, firmas) {
+  function limpio(s) {
+    return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\x20-\x7e]/g, '').replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+  var paginas = [], actual = [];
+  lineas.forEach(function (l) {
+    if (actual.length >= 42) { paginas.push(actual); actual = []; }
+    actual.push(l);
+  });
+  paginas.push(actual);
+  var objetos = [], n = 0;
+  function objeto(cuerpo) { objetos.push(cuerpo); return ++n; }
+  var idCatalogo = objeto(''), idPaginas = objeto('');
+  var idFuente = objeto('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  var idFuenteNegrita = objeto(
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  var idImagen = null, img = null;
+  if (imagenJpeg) {
+    img = atob(imagenJpeg.split(',')[1]);
+    idImagen = objeto('<< /Type /XObject /Subtype /Image /Width 1500 ' +
+      '/Height 1000 /ColorSpace /DeviceRGB /BitsPerComponent 8 ' +
+      '/Filter /DCTDecode /Length ' + img.length + ' >>\nstream\n' +
+      img + '\nendstream');
+  }
+  var idsFirmas = (firmas || []).map(function (f) {
+    if (!f) return null;
+    var datos = atob(f.split(',')[1]);
+    return { id: objeto('<< /Type /XObject /Subtype /Image /Width 600 ' +
+      '/Height 220 /ColorSpace /DeviceRGB /BitsPerComponent 8 ' +
+      '/Filter /DCTDecode /Length ' + datos.length + ' >>\nstream\n' +
+      datos + '\nendstream') };
+  });
+  var idsPagina = [];
+  paginas.forEach(function (lineasPagina, pi) {
+    var contenido = 'BT /F2 16 Tf 48 756 Td (' +
+      limpio(lineasPagina[0] || '') + ') Tj /F1 10.5 Tf';
+    lineasPagina.slice(1).forEach(function (l) {
+      contenido += ' 0 -16 Td (' + limpio(l) + ') Tj';
+    });
+    contenido += ' ET';
+    var recursos = '/Font << /F1 ' + idFuente + ' 0 R /F2 ' +
+      idFuenteNegrita + ' 0 R >>';
+    if (pi === 0 && idImagen) {
+      contenido += ' q 516 0 0 344 48 92 cm /Im1 Do Q';
+      recursos += ' /XObject << /Im1 ' + idImagen + ' 0 R >>';
+    }
+    if (pi === paginas.length - 1) {
+      var xobjs = [];
+      idsFirmas.forEach(function (f, i) {
+        if (!f) return;
+        contenido += ' q 180 0 0 66 ' + (48 + i * 270) + ' 70 cm /Fir' +
+          i + ' Do Q';
+        xobjs.push('/Fir' + i + ' ' + f.id + ' 0 R');
+      });
+      if (xobjs.length)
+        recursos += ' /XObject << ' + xobjs.join(' ') + ' >>';
+    }
+    var idContenido = objeto('<< /Length ' + contenido.length +
+      ' >>\nstream\n' + contenido + '\nendstream');
+    idsPagina.push(objeto('<< /Type /Page /Parent ' + idPaginas +
+      ' 0 R /MediaBox [0 0 612 792] /Resources << ' + recursos +
+      ' >> /Contents ' + idContenido + ' 0 R >>'));
+  });
+  
+  var camposPdf = [['titulo', 48, 700, 516, 22],
+    ['responsable', 48, 668, 250, 22], ['conclusiones', 48, 560, 516, 90]];
+  var idsCampos = camposPdf.map(function (c) {
+    return objeto('<< /Type /Annot /Subtype /Widget /FT /Tx /T (' + c[0] +
+      ') /Rect [' + c[1] + ' ' + c[2] + ' ' + (c[1] + c[3]) + ' ' +
+      (c[2] + c[4]) + '] /DA (/Helv 11 Tf 0 g) /F 4 >>');
+  });
+  objetos[idsPagina[0] - 1] = objetos[idsPagina[0] - 1].replace(' >>',
+    ' /Annots [' + idsCampos.map(function (i) { return i + ' 0 R'; })
+      .join(' ') + '] >>');
+  objetos[idPaginas - 1] = '<< /Type /Pages /Kids [' +
+    idsPagina.map(function (i) { return i + ' 0 R'; }).join(' ') +
+    '] /Count ' + idsPagina.length + ' >>';
+  objetos[idCatalogo - 1] = '<< /Type /Catalog /Pages ' + idPaginas +
+    ' 0 R /AcroForm << /Fields [' +
+    idsCampos.map(function (i) { return i + ' 0 R'; }).join(' ') +
+    '] /DA (/Helv 11 Tf 0 g) >> >>';
+  var pdf = '%PDF-1.4\n', offsets = [];
+  objetos.forEach(function (o, i) {
+    offsets.push(pdf.length);
+    pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n';
+  });
+  var xref = pdf.length;
+  pdf += 'xref\n0 ' + (objetos.length + 1) + '\n0000000000 65535 f \n';
+  offsets.forEach(function (o) {
+    pdf += ('0000000000' + o).slice(-10) + ' 00000 n \n';
+  });
+  pdf += 'trailer\n<< /Size ' + (objetos.length + 1) + ' /Root ' +
+    idCatalogo + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  return pdf;
+}
+function bioDescargarPdf(pruebas, tituloReporte) {
+  var b = bioDatos();
+  var lineas = ['VECTORES ESTATAL - BIOENSAYOS',
+    tituloReporte || b.reporte.titulo || 'Reporte de pruebas realizadas',
+    'Fecha del reporte: ' + C.fechaHoyLocal() +
+    '    Responsable: ' + (b.reporte.responsable || nombrePerfil() || ''),
+    'Umbral configurado: ' + b.umbral + ' %    Pruebas incluidas: ' +
+    pruebas.length, ''];
+  pruebas.forEach(function (p) {
+    var r = bioResumenPrueba(p);
+    lineas.push(BIO_TIPOS[p.tipo].nombre + ' · ' + p.fecha + ' ' + p.hora +
+      ' · ' + ((p.campos || {}).insecticida || 'sin insecticida') +
+      ' · ' + ((p.campos || {}).localidad || ''));
+    lineas.push('  Resultado: ' + r.texto + ' (' + r.calculo.unidad + ')' +
+      ' · Testigo: ' + (r.calculo.testigo == null ? '-' :
+        fmt(r.calculo.testigo, 1) + ' %') +
+      (r.bajoUmbral ? ' · Bajo umbral en ' + r.bajoUmbral.etiqueta : ''));
+    r.calculo.serie.forEach(function (s) {
+      lineas.push('    ' + s.etiqueta + ': ' + fmt(s.valor, 1) + ' %');
+    });
+    lineas.push('');
+  });
+  lineas.push('Conclusiones: ' + (b.reporte.conclusiones || ''));
+  lineas.push('', 'Firmas: Responsable de la Unidad / Supervisor');
+  var imagen = null;
+  if (_bioComparacion) {
+    var c = document.createElement('canvas');
+    c.width = 1500; c.height = 1000; c.dataset.exportando = '1';
+    dibujarGraficaBio(c, _bioComparacion.series, b.umbral,
+      _bioComparacion.titulo);
+    imagen = c.toDataURL('image/jpeg', 0.9);
+  }
+  function firmaJpeg(dataUrl) {
+    if (!dataUrl) return null;
+    return dataUrl; 
+  }
+  var pdf = bioPdfBytes(lineas, imagen,
+    [firmaJpeg(b.firmaResponsable), firmaJpeg(b.firmaSupervisor)]);
+  var nombre = 'Vectores-Bioensayos-' + C.fechaHoyLocal() + '.pdf';
+  if (window.TableroNative && window.TableroNative.guardarArchivo) {
+    alert(window.TableroNative.guardarArchivo(btoa(pdf), nombre,
+      'application/pdf'));
+  } else {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+    a.download = nombre; a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+  bioBitacora('Reporte PDF descargado', '', pruebas.length + ' pruebas');
+  guardarBio();
+}
+function bioIdCarpeta() {
+  var texto = String(bioDatos().carpeta || '');
+  var m = texto.match(/folders\/([A-Za-z0-9_-]+)/) ||
+    texto.match(/[?&]id=([A-Za-z0-9_-]+)/);
+  return m ? m[1] : (/^[A-Za-z0-9_-]{20,}$/.test(texto.trim()) ?
+    texto.trim() : '');
+}
+function bioSincronizar() {
+  var carpeta = bioIdCarpeta();
+  if (!carpeta)
+    return Promise.reject(new Error(
+      'Pega el enlace de la carpeta restringida de Bioensayos.'));
+  if (!tokenDriveOAuthVigente())
+    return Promise.reject(new Error(
+      'La sincronización de Bioensayos usa tu cuenta de Google autorizada ' +
+      '(versión web): dentro del APK el inicio de sesión web de Google no ' +
+      'corre. Tus pruebas quedan guardadas sin internet en este teléfono ' +
+      'y se suben al sincronizar desde la web con acceso a la carpeta.'));
+  return listarCarpetaDriveApi(carpeta).then(function (archivos) {
+    var remotos = archivos.filter(function (a) {
+      return /^bioensayo-.*\.json$/.test(a.nombre); });
+    return Promise.all(remotos.map(function (a) {
+      return leerJsonDriveApi(a.id); }));
+  }).then(function (objetos) {
+    var b = bioDatos(), porId = {};
+    b.pruebas.forEach(function (p) { porId[p.id] = p; });
+    (objetos || []).filter(Boolean).forEach(function (p) {
+      if (!p.id || !BIO_TIPOS[p.tipo]) return;
+      if (!porId[p.id] ||
+          String(p.actualizado || '') > String(porId[p.id].actualizado || ''))
+        porId[p.id] = p;
+    });
+    b.pruebas = Object.keys(porId).map(function (id) { return porId[id]; })
+      .sort(function (a, c) { return String(c.fecha).localeCompare(a.fecha); });
+    var pendientes = b.pruebas.filter(function (p) { return !p.sincronizado; });
+    var cadena = Promise.resolve();
+    pendientes.forEach(function (p) {
+      cadena = cadena.then(function () {
+        var copia = JSON.parse(JSON.stringify(p));
+        copia.sincronizado = true;
+        return subirJsonBio(carpeta, 'bioensayo-' + p.id + '.json', copia)
+          .then(function () { p.sincronizado = true; });
+      });
+    });
+    return cadena.then(function () {
+      bioBitacora('Sincronización Bioensayos', '',
+        pendientes.length + ' subidas');
+      return guardarBio().then(function () {
+        return { subidas: pendientes.length, total: b.pruebas.length }; });
+    });
+  });
+}
+function subirJsonBio(carpeta, nombre, objeto) {
+  var q = encodeURIComponent("'" + carpeta + "' in parents and name = '" +
+    nombre + "' and trashed = false");
+  return driveApiFetch('https://www.googleapis.com/drive/v3/files?q=' + q +
+    '&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true')
+    .then(function (r) { return r.json(); }).then(function (datos) {
+      var existente = (datos.files || [])[0];
+      var limite = 'bio' + Date.now();
+      var meta = existente ? { name: nombre } : { name: nombre, parents: [carpeta] };
+      var cuerpo = '--' + limite +
+        '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+        JSON.stringify(meta) + '\r\n--' + limite +
+        '\r\nContent-Type: application/json\r\n\r\n' +
+        JSON.stringify(objeto) + '\r\n--' + limite + '--';
+      var url = 'https://www.googleapis.com/upload/drive/v3/files' +
+        (existente ? '/' + encodeURIComponent(existente.id) : '') +
+        '?uploadType=multipart&supportsAllDrives=true';
+      return driveApiFetch(url, { method: existente ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + limite },
+        body: cuerpo });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.status === 403 ?
+        'Tu cuenta no tiene permiso de edición en la carpeta de Bioensayos.' :
+        'Drive rechazó la subida (HTTP ' + r.status + ').');
+      return r.json();
+    });
+}
+function bioHtmlCaptura() {
+  var def = BIO_TIPOS[_bioTipoCaptura];
+  var hoy = C.fechaHoyLocal();
+  var html = '<h3>Nueva prueba · captura o escaneo</h3>' +
+    '<div class="formulario">' +
+    '<label>Tipo de formato<select id="bio-tipo">' +
+    Object.keys(BIO_TIPOS).map(function (t) {
+      return '<option value="' + t + '"' +
+        (t === _bioTipoCaptura ? ' selected' : '') + '>' +
+        BIO_TIPOS[t].icono + ' ' + esc(BIO_TIPOS[t].nombre) + '</option>';
+    }).join('') + '</select></label>' +
+    '<p class="t-detalle">' + esc(def.detalle) + '</p>' +
+    '<label>Escanear foto del formato (OCR)' +
+    '<input type="file" id="bio-foto" accept="image
 function selectorEstable(el) {
   if (!el || el === document.body) return null;
   if (el.id) return '#' + el.id;
@@ -16900,6 +17748,7 @@ function enlazarNav() {
 }
 function enlazar() {
   aplicarModoCampo();
+  enlazarBioensayos();
   var btnPdf = $('#descargar-reporte-pdf');
   if (btnPdf) btnPdf.onclick = descargarReportePdf;
   var btnCompartir = $('#compartir-resumen');
@@ -17581,11 +18430,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.52';
+var VERSION_APP = '3.53';
 var NOVEDADES_APP = [
-  'Sincronización más rápida: las bases de años anteriores (2023-2025) quedan congeladas, se bajan una vez y ya no se revisan ni se vuelven a bajar en automático.',
-  'El año en curso (2026) sigue actualizándose solo cuando un archivo cambia en Drive.',
-  'Si un día necesitas revisar un año anterior, «Sincronizar carpeta» en Importar sí lo vuelve a revisar.'];
+  'Nuevo submódulo Bioensayos en Secciones, solo para supervisores, jefes y responsable de la Unidad: los 5 formatos (lineales, larvicidas, termonebulización, sustratos OMS e inhibidores 5 + control).',
+  'Escaneo OCR con confirmación, registro por día, comparación entre insecticidas, reporte PDF editable con gráficas y firmas, PNG en alta calidad y avisos de lecturas.',
+  'Captura sin internet en el teléfono y sincronización a carpeta restringida aparte de Bioensayos.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -17782,7 +18631,7 @@ if (window.matchMedia)
   window.matchMedia('(prefers-color-scheme: dark)')
     .addEventListener('change', aplicarTema);
 
-Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv'), kvGet('historialBases')])
+Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvGet('clima'), kvGet('catalogoOv'), kvGet('historialBases'), kvGet('bioensayos')])
   .then(function (vals) {
   if (vals[0]) estado.datos = vals[0];
   migrarDatos();
@@ -17794,7 +18643,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     var paramsQR = new URLSearchParams(location.search || '');
     if (paramsQR.get('registro') === '1') {
       var rolQR = paramsQR.get('rol');
-      if (['jefe', 'supervisor', 'tecnico'].indexOf(rolQR) >= 0)
+      if (['jefe', 'supervisor', 'responsable', 'tecnico'].indexOf(rolQR) >= 0)
         registroCuenta().rolSolicitado = rolQR;
       var jursQR = (paramsQR.get('jurs') || '').split(',')
         .map(Number).filter(function (j) { return j >= 1 && j <= 8; });
@@ -17809,6 +18658,8 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   if (vals[3]) estado.clima = vals[3];
   if (vals[4]) estado.catalogoAprendido = vals[4];
   if (Array.isArray(vals[5])) estado.historialBases = vals[5];
+  if (vals[6]) estado.bioensayos = vals[6];
+  bioDatos();
   
   if (rellenarCoordenadasPrimario() > 0) guardarDatos();
   if (window.TableroNative && window.TableroNative.setMorningSync)
@@ -17848,6 +18699,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
   });
   actualizarResumenNativo();
   revisarAlertasInsumos(false);
+  revisarAvisosBioensayos();
   
   if (!localStorage.getItem('tv-alerta-rc-v32')) {
     localStorage.setItem('tv-alerta-rc-v32', '1');
