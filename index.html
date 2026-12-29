@@ -418,6 +418,33 @@ body.campo .btn,body.campo .btn-mini{padding:12px 18px;font-size:16px}
 
 /* v3.47: logo larva Aedes en Larvario */
 .icono-seccion{overflow:hidden}.icono-larva{width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit}.titulo-con-logo{display:flex;align-items:center;gap:12px}.logo-larvario{width:54px;height:54px;object-fit:cover;border-radius:16px;flex:none;box-shadow:var(--sombra)}
+
+/* v3.50: auditoría visual de todas las pestañas (captura de Ruben
+   29/12/2026 en Control larvario). La regla global select{width:100%}
+   aplastaba las etiquetas de la barra Año/Comparar («Añ/o»,
+   «Compar/ar con», «Sin compara» truncado) y el encabezado quedaba
+   bajo la barra de estado. Barra en rejilla con etiqueta arriba del
+   selector, safe-area en encabezado y navegación, selectores de
+   controles sin aplastar su etiqueta. */
+header{padding-top:calc(18px + env(safe-area-inset-top,0px))}
+html[data-diseno="clasico"] header{padding-top:calc(14px + env(safe-area-inset-top,0px))}
+#barra-anio{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;align-items:end}
+#barra-anio label{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:none;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-weight:650;color:var(--gris);font-size:13px}
+#barra-anio select{width:100%;min-width:0;text-overflow:ellipsis}
+body.letra-grande #barra-anio label{font-size:14.5px}
+body.letra-grande #barra-anio select{font-size:16px}
+.controles label:has(>select){flex-wrap:nowrap;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.controles label>select{flex:1 1 auto;min-width:0;width:auto;text-overflow:ellipsis}
+.formulario label>select,.formulario label>input,.formulario label>textarea{width:100%;min-width:0;text-overflow:ellipsis}
+select{text-overflow:ellipsis}
+main{padding-bottom:calc(122px + env(safe-area-inset-bottom,0px))}
+body.campo main{padding-bottom:calc(132px + env(safe-area-inset-bottom,0px))}
+html[data-diseno="clasico"] main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
+th,td{min-width:72px}
+td:first-child,th:first-child{min-width:88px}
+@media(max-width:430px){th,td{min-width:68px}td:first-child,th:first-child{min-width:84px}}
+#presentacion{padding-top:calc(26px + env(safe-area-inset-top,0px))}
+.ventana-centrada{padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -8757,6 +8784,47 @@ function sincronizarDrive(salida, automatica, opciones) {
   _syncSinaveOk = false;
   _syncSinaveCambiosImportados = 0;
   _syncSinaveFechaMaxima = null;
+
+  if (!automatica) mostrarCargando(opciones.soloSinave
+    ? 'Sincronizando descargas SINAVE…'
+    : 'Sincronizando carpetas de Drive…');
+  var totalCambios = 0;
+  return (opciones.soloSinave
+    ? Promise.resolve(0)
+    : sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida,
+        automatica, false, opciones))
+    .then(function (c) {
+      totalCambios += c || 0;
+      if (opciones.soloComponentes) return 0;
+      if ((estado.ajustes.carpetaSinave || '').trim())
+        return sincronizarUnaCarpeta(estado.ajustes.carpetaSinave, salida,
+          automatica, true, opciones);
+      return 0;
+    }).then(function (c) {
+      totalCambios += c || 0;
+      
+      
+      var puedeAvisar = _syncSinaveOk;
+      var aviso = puedeAvisar
+        ? notificarResumenSinaveDiario(!!opciones.forzarNotificacion)
+        : Promise.resolve(false);
+      return aviso.then(function () {
+        
+        actualizarWidgetSinave([], [],
+          estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal());
+        sincronizandoDrive = false;
+        if (!automatica) ocultarCargando();
+        else if (totalCambios && !MODO_SYNC_FONDO &&
+            !opciones.soloComponentes) render();
+        return totalCambios;
+      });
+    }, function (e) {
+      sincronizandoDrive = false;
+      if (!automatica) ocultarCargando();
+      throw e;
+    });
+}
+
   function resumenParaIA() {
   var jurs = jursActivas(), anio = anioActivo();
   var dengue = C.filtrar(regs('dengue'), jurs);
@@ -8883,46 +8951,6 @@ function datasetsConsulta() {
     gastoNebu: datasetAnio('nebulizacion').gastoNebu || null,
     rc: regs('rc'), ri: regs('ri'), larvario: regs('larvario'),
     entomologico: regs('entomologico') };
-}
-
-  if (!automatica) mostrarCargando(opciones.soloSinave
-    ? 'Sincronizando descargas SINAVE…'
-    : 'Sincronizando carpetas de Drive…');
-  var totalCambios = 0;
-  return (opciones.soloSinave
-    ? Promise.resolve(0)
-    : sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida,
-        automatica, false, opciones))
-    .then(function (c) {
-      totalCambios += c || 0;
-      if (opciones.soloComponentes) return 0;
-      if ((estado.ajustes.carpetaSinave || '').trim())
-        return sincronizarUnaCarpeta(estado.ajustes.carpetaSinave, salida,
-          automatica, true, opciones);
-      return 0;
-    }).then(function (c) {
-      totalCambios += c || 0;
-      
-      
-      var puedeAvisar = _syncSinaveOk;
-      var aviso = puedeAvisar
-        ? notificarResumenSinaveDiario(!!opciones.forzarNotificacion)
-        : Promise.resolve(false);
-      return aviso.then(function () {
-        
-        actualizarWidgetSinave([], [],
-          estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal());
-        sincronizandoDrive = false;
-        if (!automatica) ocultarCargando();
-        else if (totalCambios && !MODO_SYNC_FONDO &&
-            !opciones.soloComponentes) render();
-        return totalCambios;
-      });
-    }, function (e) {
-      sincronizandoDrive = false;
-      if (!automatica) ocultarCargando();
-      throw e;
-    });
 }
 function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     soloSinave, opciones) {
@@ -11020,8 +11048,10 @@ function selectorRolHtml(id, seleccionado) {
     ROLES_CUENTA.map(function (r) {
       return '<option value="' + r[0] + '"' +
         ((seleccionado || rolCuenta()) === r[0] ? ' selected' : '') + '>' + r[1] +
-        ' — ' + r[2] + '</option>';
-    }).join('') + '</select></label>';
+        '</option>';
+    }).join('') + '</select><small>' +
+    ROLES_CUENTA.map(function (r) { return r[1] + ': ' + r[2]; }).join(' · ') +
+    '</small></label>';
 }
 
 
@@ -11654,7 +11684,7 @@ function selectorMunicipioMapa() {
       !lista.some(function (m) { return m.nombre === mapaEstado.municipio; }))
     mapaEstado.municipio = '';
   return '<label>Municipio <select id="filtro-municipio">' +
-    '<option value="">Todos los de tus jurisdicciones</option>' +
+    '<option value="">Todos los municipios</option>' +
     lista.map(function (m) {
       return '<option value="' + esc(m.nombre) + '"' +
         (mapaEstado.municipio === m.nombre ? ' selected' : '') + '>' +
@@ -17393,9 +17423,9 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.49';
+var VERSION_APP = '3.50';
 var NOVEDADES_APP = [
-  'Una sola notificación de casos por lote SINAVE completo nuevo: los intentos de las 6:00, 6:30 y 7:00 y las sincronizaciones ya no repiten el aviso del mismo lote.'];
+  'Corrección visual en todas las pestañas: la barra de Año y Comparar ya no parte las palabras ni corta «Sin comparar», el saludo ya no queda bajo la barra de estado y los selectores largos se leen completos.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
