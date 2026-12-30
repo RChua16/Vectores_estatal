@@ -1,8 +1,8 @@
 {
-  "versionCode": 75,
-  "versionName": "3.54",
-  "cambios": "Sincronización: años congelados no cuentan ni se revisan, PRIMARIO_OV al final sin redescargar sin cambio, error de red en español con reintento al recuperar conexión, última sincronización solo si completó con hora local",
+  "versionCode": 76,
+  "versionName": "3.55",
+  "cambios": "Solo supervisores guardan y cambian su vista de jurisdicción (solo una, las suyas o todas); jefe todo el estado y técnico solo asignadas. Filtros legibles en modo oscuro.",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "b40cb4c8d4371efe5e13729d4d950f05449699d3bf571d3220f0dc8ab6e3ca15",
+  "sha256": "23a5cfd40bdd452f6a3bc267c43e5c8f23a093a6aa307a21f05f71ad5ed3e69d",
   "tamano": 3451063
 }
