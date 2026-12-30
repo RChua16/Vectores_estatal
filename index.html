@@ -535,6 +535,15 @@ body.letra-grande #menu-secciones .menu-tarjeta small{font-size:13.5px}
 }
 </style>
 
+<style>
+/* v3.60 iPhone: hojas/modales con desplazamiento propio fluido;
+   seleccionar jurisdicción no debe trabar la pantalla. */
+#bienvenida,.ventana-centrada,#menu-secciones{overscroll-behavior:contain}
+#bienvenida .hoja,.ventana-caja,.menu-hoja{max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;scrollbar-gutter:stable}
+#bienvenida .jur-lista label,.controles label:has(>input[type=checkbox]){touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@supports not (height:92dvh){#bienvenida .hoja,.ventana-caja,.menu-hoja{max-height:92vh}}
+</style>
+
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#095a62">
 <meta name="mobile-web-app-capable" content="yes">
@@ -7254,6 +7263,31 @@ function clientIdDriveOAuth() {
   return (estado.ajustes.driveOAuthClientId || '').trim() ||
     DRIVE_OAUTH_CLIENT_ID_DEFAULT;
 }
+/* v3.60 (Ruben, 30/12/2026): carpetas de bases/SINAVE precargadas
+   para cuentas autorizadas, sin mostrar los enlaces en la interfaz
+   a otros roles. Van codificadas solo para que no queden a la vista
+   en pantalla ni en respaldos; NO es secreto real: quien inspeccione
+   la app/PWA pública puede extraerlas. Solo el aprobador ve/edita
+   los campos. */
+function _carpetaPrecargada(partes) {
+  try { return atob(partes.join('').split('').reverse().join('')); }
+  catch (e) { return ''; }
+}
+var CARPETA_BASES_PRECARGADA = _carpetaPrecargada(
+  ['pp0YlhUZWJTa1F0R35','kdSJVZ1QjeJ5UWrhVV','2lTMfZVMvMnclRGbvZ',
+   '2LlZXayR2Lt92YuUGb','n92bn5SZ2lmck9yL6M','Hc0RHa']);
+var CARPETA_SINAVE_PRECARGADA = _carpetaPrecargada(
+  ['QlmQDpkeDF2a391R5k','FW4pWcxJUcqhFev12R','FdHURdXMvMnclRGbvZ',
+   '2LlZXayR2Lt92YuUGb','n92bn5SZ2lmck9yL6M','Hc0RHa']);
+function aplicarCarpetasPrecargadas() {
+  if (!estado.ajustes.carpetaDrive)
+    estado.ajustes.carpetaDrive = CARPETA_BASES_PRECARGADA;
+  if (!estado.ajustes.carpetaSinave)
+    estado.ajustes.carpetaSinave = CARPETA_SINAVE_PRECARGADA;
+}
+function esCarpetaPrecargada(valor, precargada) {
+  return String(valor || '').trim() === precargada;
+}
 
 /* ---------- v3.21: diseño A, cuenta Google, PIN y biométricos ---------- */
 function cuentaGoogle() {
@@ -7441,7 +7475,8 @@ function mostrarBloqueo(alDesbloquear) {
 var estado = {
   datos: {},        /* tipo -> {registros, lotes?, maxSemana?, importado, archivo} */
   ajustes: { jurs: [4, 7], verTodo: false, jurVistaModo: '', jursVista: [], cortes: { amarillo: 25, naranja: 50, rojo: 100 },
-    carpetaDrive: '', carpetaSinave: '', notificaciones: true, configurado: false, equivalencias: {},
+    carpetaDrive: CARPETA_BASES_PRECARGADA,
+    carpetaSinave: CARPETA_SINAVE_PRECARGADA, notificaciones: true, configurado: false, equivalencias: {},
     anio: null, anioComparar: null, nombreSupervisor: '', bienvenidaVista: false,
     driveArchivos: {}, driveUltimaSync: null, driveUltimaSyncComponentes: null,
     driveUltimoError: '', rendimientos: null,
@@ -7459,7 +7494,9 @@ var estado = {
     pinHash: '', pinSal: '', biometrico: false, rol: 'supervisor',
     registro: { estado: 'sin-registro', correo: '', nombre: '', jurs: [],
       rolSolicitado: 'supervisor', rolAprobado: '', aprobadoPor: '',
-      motivo: '', actualizado: '', puedeAprobar: false, error: '' } },
+      motivo: '', actualizado: '', puedeAprobar: false, error: '' },
+    registroBorrador: { nombre: '', rol: 'supervisor', jurs: [],
+      todas: false, enviarAlConectar: false, actualizado: '' } },
   versionDatos: 0,
   catalogoAprendido: {}, /* coordenadas aprendidas de OVITRAMPAS GEORREFERENCIADAS */
   existencias: [],
@@ -7468,24 +7505,24 @@ var estado = {
   /* v3.32: [{fecha, base, anio, archivo, antes, despues}] */
   seccion: 'inicio'
 };
-/* v3.55 (Ruben, 30/12/2026): las jurisdicciones asignadas en el
-   registro aprobado no se reescriben al filtrar. Solo el supervisor
-   guarda y cambia su vista (solo una de las suyas, las suyas o
-   todas); jefe ve todo el estado y técnico solo las asignadas,
-   sin selector de vista. */
+/* v3.55/v3.60 (Ruben, 30/12/2026): las jurisdicciones asignadas
+   en el registro aprobado no se reescriben al filtrar. Solo el
+   supervisor guarda y cambia su vista: sus asignadas, cualquiera
+   de las 8 jurisdicciones o todas; jefe ve todo el estado y
+   técnico solo las asignadas, sin selector de vista. */
 function puedeCambiarVistaJurs() {
   return registroAprobado() && rolCuenta() === 'supervisor';
 }
 function jursVistaGuardada() {
-  var asignadas = estado.ajustes.jurs || [];
-  var base = asignadas.length ? asignadas
-    : C.JURISDICCIONES.map(function (j) { return j.id; });
+  var validas = C.JURISDICCIONES.map(function (j) { return j.id; });
   return (estado.ajustes.jursVista || []).filter(function (j, i, a) {
-    return base.indexOf(j) >= 0 && a.indexOf(j) === i;
+    return validas.indexOf(j) >= 0 && a.indexOf(j) === i;
   });
 }
 function jursActivas() {
   if (rolCuenta() === 'jefe') return null;
+  if (rolCuenta() === 'tecnico')
+    return estado.ajustes.jurs.length ? estado.ajustes.jurs : null;
   if (puedeCambiarVistaJurs()) {
     if (estado.ajustes.jurVistaModo === 'todo') return null;
     if (estado.ajustes.jurVistaModo === 'solo') {
@@ -7506,8 +7543,12 @@ function etiquetaJursActivas() {
 }
 function guardarVistaJurs(modo, vista) {
   if (!puedeCambiarVistaJurs()) return false;
+  var validas = C.JURISDICCIONES.map(function (j) { return j.id; });
+  var solo = (vista || []).filter(function (j, i, a) {
+    return validas.indexOf(j) >= 0 && a.indexOf(j) === i; }).slice(0, 1);
+  if (modo === 'solo' && !solo.length) return false;
   estado.ajustes.jurVistaModo = modo;
-  estado.ajustes.jursVista = modo === 'solo' ? (vista || []).slice() : [];
+  estado.ajustes.jursVista = modo === 'solo' ? solo : [];
   estado.ajustes.verTodo = modo === 'todo';
   estado.ajustes.configurado = true;
   guardarAjustes();
@@ -7534,16 +7575,16 @@ function bloqueVistaJursHtml() {
   }
   return '<h3>Ver ahora (solo supervisor)</h3><div class="controles">' +
     '<p class="t-detalle">Tu selección se <b>guarda en este teléfono</b> y ' +
-    'la puedes cambiar cuando quieras. No cambia tus jurisdicciones ' +
-    'asignadas del registro aprobado.</p>' +
+    'la puedes cambiar cuando quieras. Puedes ver tus asignadas, ' +
+    '<b>cualquiera de las 8 jurisdicciones</b> o todo el estado; no ' +
+    'cambia tus jurisdicciones asignadas del registro aprobado.</p>' +
     '<div class="fila-botones" id="vista-jurs">' +
     boton('mis', 'Mis jurisdicciones (' + asignadas.join(' y ') + ')',
       modo === 'mis') +
-    asignadas.map(function (id) {
-      var j = C.JURISDICCIONES.filter(function (x) { return x.id === id; })[0];
-      return boton('solo:' + id, 'Solo ' + id + ' · ' +
-        esc(j ? j.nombre : ''), modo === 'solo' &&
-        vista.length === 1 && vista[0] === id);
+    C.JURISDICCIONES.map(function (j) {
+      return boton('solo:' + j.id, 'Solo ' + j.id + ' · ' +
+        esc(j.nombre) + (asignadas.indexOf(j.id) >= 0 ? ' (asignada)' : ''),
+        modo === 'solo' && vista.length === 1 && vista[0] === j.id);
     }).join('') +
     boton('todo', 'Todas (todo el estado)', modo === 'todo') +
     '</div><p class="t-detalle">Ahora ves: <b>' +
@@ -9088,8 +9129,12 @@ function obtenerPerfilGoogle() {
     estado.ajustes.cuentaGoogle = { nombre: p.name || '',
       correo: p.email || '', foto: p.picture || '' };
     if (p.name) estado.ajustes.nombreSupervisor = p.name;
+    if (p.email) registroCuenta().correo = p.email;
     return guardarAjustes().then(function () {
-      actualizarEncabezado(); return true; });
+      actualizarEncabezado();
+      var bv = $('#bienvenida');
+      if (bv && bv.classList.contains('visible')) mostrarBienvenida();
+      return true; });
   }).catch(function () { return false; });
 }
 function desconectarDriveOAuth() {
@@ -9565,6 +9610,15 @@ function programarSyncComponentes() {
 }
 function sincronizarDrive(salida, automatica, opciones) {
   opciones = opciones || {};
+  /* v3.60: carpetas precargadas no descargan bases antes de la
+     aprobación; el registro sí puede revisarse aparte. */
+  if (!registroAprobado()) {
+    if (salida && !automatica)
+      salida.innerHTML = '<div class="aviso"><b>Acceso pendiente.</b> ' +
+        'Cuando Ruben apruebe tu registro, las carpetas precargadas ' +
+        'se sincronizarán sin pegar enlaces.</div>';
+    return Promise.resolve(0);
+  }
   /* Android: puente nativo con enlace de carpeta. iPhone/navegador:
      API oficial de Drive con la cuenta autorizada de cada quien
      (OAuth, v3.6); sin token vigente no se intenta nada y se guía a
@@ -11970,10 +12024,19 @@ function recuperarAccesoExistente() {
     return cambioAprobador;
   }
   if (r.estado === 'aprobado' || r.estado === 'rechazado') return false;
-  var evidenciaFuerte = hayDatosGuardados() || !!a.carpetaDrive ||
-    !!a.carpetaSinave || !!a.driveUltimaSync;
-  var evidenciaPrevia = evidenciaFuerte || !!a.configurado ||
-    !!a.bienvenidaVista || !!String(a.nombreSupervisor || '').trim();
+  /* v3.60: las carpetas precargadas no prueban acceso anterior;
+     si no, todo usuario nuevo quedaría aprobado solo por abrir. */
+  var carpetaPropia = (a.carpetaDrive &&
+      !esCarpetaPrecargada(a.carpetaDrive, CARPETA_BASES_PRECARGADA)) ||
+    (a.carpetaSinave &&
+      !esCarpetaPrecargada(a.carpetaSinave, CARPETA_SINAVE_PRECARGADA));
+  var evidenciaFuerte = hayDatosGuardados() || carpetaPropia ||
+    !!a.driveUltimaSync;
+  var borradorNuevo = !!(a.registroBorrador &&
+    a.registroBorrador.actualizado);
+  var evidenciaPrevia = evidenciaFuerte || (!borradorNuevo &&
+    (!!a.configurado || !!a.bienvenidaVista ||
+     !!String(a.nombreSupervisor || '').trim()));
   /* Una solicitud nueva pendiente sin datos ni carpeta sí espera;
      si ya trabajaba con bases/carpeta, el pendiente era erróneo. */
   if (!(r.estado === 'pendiente' ? evidenciaFuerte : evidenciaPrevia))
@@ -12061,8 +12124,8 @@ function aplicarDecisionRegistro(solicitud, decision) {
       estado.ajustes.rol = r.rolAprobado;
       estado.ajustes.jurs = (decision.jurs || solicitud.jurs || []).slice();
       /* La vista guardada del supervisor sobrevive a la
-         sincronización del registro; si cambió su asignación,
-         se recorta a las jurisdicciones que sigan siendo suyas. */
+         sincronización del registro, también si mira una
+         jurisdicción distinta de sus asignadas. */
       estado.ajustes.jursVista = jursVistaGuardada();
       if (estado.ajustes.jurVistaModo === 'solo' &&
           !estado.ajustes.jursVista.length)
@@ -12087,7 +12150,7 @@ function leerJsonDriveApi(id) {
 }
 function subirJsonRegistro(nombre, objeto) {
   var carpeta = idCarpetaRegistro();
-  if (!carpeta) return Promise.reject(new Error('Falta pegar el enlace de la carpeta de bases en Importar.'));
+  if (!carpeta) return Promise.reject(new Error('Falta la carpeta de bases precargada; avisa a Ruben.'));
   if (!tokenDriveOAuthVigente())
     return Promise.reject(new Error('Conecta tu cuenta de Google autorizada para enviar el registro.'));
   var q = encodeURIComponent("'" + carpeta + "' in parents and name = '" + nombre + "' and trashed = false");
@@ -12210,7 +12273,7 @@ function bloqueRegistro() {
   return '<div class="alerta"><b>Acceso pendiente de aprobación.</b> ' +
     (r.estado === 'rechazado' ? 'Tu solicitud fue rechazada; corrige rol/jurisdicciones y envíala de nuevo en Ajustes.' :
      r.estado === 'pendiente' ? 'Tu solicitud ya está enviada; la cuenta de trabajo de Ruben debe aprobarla. Mientras tanto solo ves Inicio, Importar y Ajustes.' :
-     'Completa tu registro con tu cuenta de Google en Ajustes y espera la aprobación de Ruben. Mientras tanto solo ves Inicio, Importar y Ajustes.') +
+     'Completa tu registro inicial con tu cuenta de Google y espera la aprobación de Ruben. Mientras tanto solo ves Inicio, Importar y Ajustes.') +
     (r.error ? '<br>' + esc(r.error) : '') + '</div>';
 }
 function bloqueAprobacionesRegistro() {
@@ -12308,6 +12371,10 @@ function exportarRespaldoConfiguracion() {
   var copia = JSON.parse(JSON.stringify(estado.ajustes));
   delete copia.pinHash; delete copia.pinSal; delete copia.llaveIA;
   delete copia.driveOAuthToken;
+  if (esCarpetaPrecargada(copia.carpetaDrive, CARPETA_BASES_PRECARGADA))
+    delete copia.carpetaDrive;
+  if (esCarpetaPrecargada(copia.carpetaSinave, CARPETA_SINAVE_PRECARGADA))
+    delete copia.carpetaSinave;
   var respaldo = { app: 'Vectores Estatal', tipo: 'configuracion',
     version: VERSION_APP, fecha: new Date().toISOString(), ajustes: copia };
   descargarTextoArchivo(JSON.stringify(respaldo, null, 2),
@@ -12323,6 +12390,7 @@ function importarRespaldoConfiguracion(archivo) {
     delete ajustes.pinHash; delete ajustes.pinSal;
     delete ajustes.llaveIA; delete ajustes.driveOAuthToken;
     estado.ajustes = Object.assign(estado.ajustes, ajustes);
+    aplicarCarpetasPrecargadas();
     recuperarAccesoExistente();
     return guardarAjustes();
   }).then(function () {
@@ -17352,6 +17420,43 @@ function analisisIndicadores(probables, confirmados, geo, conCoord, pend, phmr, 
   ]);
 }
 
+function camposCarpetasHtml() {
+  /* v3.60: enlaces precargados no visibles a otros roles; solo el
+     aprobador puede verlos/cambiarlos. */
+  if (!esAprobadorRegistro())
+    return '<p class="t-detalle"><b>Carpetas autorizadas precargadas.</b> ' +
+      'Bases y descargas SINAVE ya están vinculadas; no necesitas pegar ' +
+      'ningún enlace.</p>';
+  return '<label>Enlace o ID de la carpeta de bases (Excel)' +
+    '<input id="carpeta-drive" value="' + esc(estado.ajustes.carpetaDrive) +
+    '" placeholder="https://drive.google.com/drive/folders/…"></label>' +
+    '<label>Enlace o ID de la carpeta de descargas SINAVE (.rar/.txt)' +
+    '<input id="carpeta-sinave" value="' +
+    esc(estado.ajustes.carpetaSinave || '') +
+    '" placeholder="Carpeta aparte con Dengue/Zika/Chikungunya de SINAVE"></label>';
+}
+function borradorRegistro() {
+  if (!estado.ajustes.registroBorrador)
+    estado.ajustes.registroBorrador = { nombre: '', rol: 'supervisor',
+      jurs: [], todas: false, enviarAlConectar: false, actualizado: '' };
+  return estado.ajustes.registroBorrador;
+}
+function guardarBorradorRegistro(nombre, rol, jurs, todas, enviar) {
+  var b = borradorRegistro();
+  b.nombre = nombre || ''; b.rol = rol || 'supervisor';
+  b.jurs = (jurs || []).slice(); b.todas = !!todas;
+  if (enviar != null) b.enviarAlConectar = !!enviar;
+  b.actualizado = new Date().toISOString();
+  estado.ajustes.nombreSupervisor = b.nombre;
+  registroCuenta().nombre = b.nombre;
+  registroCuenta().rolSolicitado = b.rol;
+  registroCuenta().jurs = b.todas ? [] : b.jurs.slice();
+  if (!registroAprobado()) {
+    estado.ajustes.jurs = b.todas ? [] : b.jurs.slice();
+    estado.ajustes.verTodo = !!b.todas;
+  }
+  return guardarAjustes();
+}
 function secImportar() {
   var esWeb = !hayPuenteDrive();
   var guiaWeb = '';
@@ -17377,8 +17482,7 @@ function secImportar() {
           ? 'Tu cuenta ya estaba conectada; el acceso de Google dura ' +
             'como una hora y se renueva solo al abrir. Si Google pide ' +
             'confirmar, toca el botón de conectar.'
-          : 'El ID de cliente ya viene precargado: pega los enlaces ' +
-            'de las carpetas y toca ' +
+          : 'Las carpetas ya vienen precargadas: solo toca ' +
             '<b>«Conectar mi cuenta de Google»</b>.')) + '</p>' +
       (a.driveOAuthError
         ? '<p class="alerta">' + esc(a.driveOAuthError) + '</p>' : '') +
@@ -17387,12 +17491,7 @@ function secImportar() {
       '<input id="drive-client-id" value="' +
       esc(clientIdDriveOAuth()) +
       '" placeholder="1234567890-abc….apps.googleusercontent.com"></label>' +
-      '<label>Enlace o ID de la carpeta de bases (Excel)' +
-      '<input id="carpeta-drive" value="' + esc(a.carpetaDrive) +
-      '" placeholder="https://drive.google.com/drive/folders/…"></label>' +
-      '<label>Enlace o ID de la carpeta de descargas SINAVE (.rar/.txt)' +
-      '<input id="carpeta-sinave" value="' + esc(a.carpetaSinave || '') +
-      '" placeholder="Carpeta aparte con Dengue/Zika/Chikungunya de SINAVE"></label>' +
+      camposCarpetasHtml() +
       '<button class="btn" id="conectar-drive-oauth">' +
       (conectado ? 'Reconectar mi cuenta de Google'
         : 'Conectar mi cuenta de Google') + '</button> ' +
@@ -17423,9 +17522,8 @@ function secImportar() {
       'autorizados</b> pega <b>' + esc(location.origin) + '</b> y en ' +
       '<b>URI de redireccionamiento autorizados</b> pega <b>' +
       esc(redirectUriOAuth()) + '</b>.</li>' +
-      '<li>El <b>ID de cliente</b> actual ya viene precargado ' +
-      'arriba; solo pega uno nuevo si cambia. Cada quien conecta ' +
-      'su propia cuenta, que debe tener ' +
+      '<li>El <b>ID de cliente</b> y las carpetas ya vienen precargados; ' +
+      'cada quien conecta su propia cuenta, que debe tener ' +
       'acceso a las carpetas compartidas.</li>' +
       '</ol>' +
       '<p class="t-detalle">Sin costo: la API de Drive es gratuita ' +
@@ -17467,7 +17565,7 @@ function secImportar() {
        sección OAuth de arriba es la ruta (v3.6). */
     (esWeb ? '' :
     '<h3>Carpeta compartida (Google Drive)</h3>' +
-    '<p>Pega el enlace de la carpeta y toca <b>«Sincronizar carpeta»</b>: la app lista ' +
+    '<p>Las carpetas ya vienen precargadas; toca <b>«Sincronizar carpeta»</b>: la app lista ' +
     'los Excel de la carpeta de bases y, de la carpeta aparte de SINAVE, las ' +
     'descargas .rar/.txt de Dengue, Zika y Chikungunya. Al abrir la app ' +
     'y en la mañana se sincroniza en automático solo la carpeta SINAVE; ' +
@@ -17478,17 +17576,7 @@ function secImportar() {
     'Funciona si la carpeta está compartida como <b>«Cualquiera con el enlace: ' +
     'Lector»</b>. Puedes quitar de la carpeta FORMULAS OV y OVITRAMPAS ' +
     'GEORREFERENCIADAS: solo se necesita PRIMARIO_OV.</p>' +
-    '<div class="aviso"><b>Ojo con la privacidad:</b> con «cualquiera con el enlace», ' +
-    'cualquiera que obtenga el enlace puede descargar los archivos, incluida la base ' +
-    'de dengue con datos personales. No compartas el enlace fuera del equipo. El acceso ' +
-    'restringido a cuentas autorizadas requiere registrar la app en Google Cloud ' +
-    '(OAuth) y queda como paso siguiente.</div>' +
-    '<div class="formulario"><label>Enlace o ID de la carpeta de bases (Excel)' +
-    '<input id="carpeta-drive" value="' + esc(estado.ajustes.carpetaDrive) +
-    '" placeholder="https://drive.google.com/drive/folders/…"></label>' +
-    '<label>Enlace o ID de la carpeta de descargas SINAVE (.rar/.txt)' +
-    '<input id="carpeta-sinave" value="' + esc(estado.ajustes.carpetaSinave || '') +
-    '" placeholder="Carpeta aparte con Dengue/Zika/Chikungunya de SINAVE"></label>' +
+    '<div class="formulario">' + camposCarpetasHtml() +
     '<p class="t-detalle">Las descargas SINAVE se guardan en su propia carpeta ' +
     'y se leen aparte para casos recientes y la notificación de la mañana: ' +
     '<b>la base Dengue existente y su parte de Rociados/plataforma no se ' +
@@ -19449,12 +19537,39 @@ function enlazar() {
         .map(function (c) { return parseInt(c.value, 10); });
       /* v3.55: ya aprobado, las asignadas no se tocan aquí; el
          supervisor cambia solo su vista guardada en «Ver ahora». */
-      if (registroAprobado()) { render(); return; }
+      if (registroAprobado()) return;
       estado.ajustes.jurs = sel;
       estado.ajustes.jurVistaModo = ''; estado.ajustes.jursVista = [];
       estado.ajustes.verTodo = !sel.length;
-      estado.ajustes.configurado = true; guardarAjustes(); render();
+      estado.ajustes.configurado = true;
+      /* v3.60 iPhone: guardar sin repintar; repintar al tocar una
+         jurisdicción trababa el desplazamiento de la pantalla. */
+      guardarBorradorRegistro(
+        ($('#nombre-supervisor') || {}).value || nombrePerfil(),
+        ($('#rol-cuenta') || {}).value || registroCuenta().rolSolicitado,
+        sel, !sel.length);
+      actualizarEncabezado();
     };
+  });
+  ['nombre-supervisor', 'correo-cuenta', 'rol-cuenta'].forEach(function (id) {
+    var campo = document.getElementById(id);
+    if (!campo) return;
+    var guardarCuentaAuto = function () {
+      estado.ajustes.nombreSupervisor =
+        ($('#nombre-supervisor') || {}).value.trim();
+      if ($('#correo-cuenta')) {
+        cuentaGoogle().correo = $('#correo-cuenta').value.trim().toLowerCase();
+        registroCuenta().correo = cuentaGoogle().correo;
+      }
+      var selAuto = $$('.jur-check').filter(function (c) { return c.checked; })
+        .map(function (c) { return parseInt(c.value, 10); });
+      guardarBorradorRegistro(estado.ajustes.nombreSupervisor,
+        ($('#rol-cuenta') || {}).value || registroCuenta().rolSolicitado,
+        selAuto, !selAuto.length);
+      actualizarEncabezado();
+    };
+    campo.addEventListener('input', guardarCuentaAuto);
+    campo.addEventListener('change', guardarCuentaAuto);
   });
   var gn = $('#guardar-nombre');
   if (gn) gn.onclick = function () {
@@ -20037,10 +20152,12 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 /* ---------- novedades tras actualizar (v3.33) ---------- */
-var VERSION_APP = '3.59';
+var VERSION_APP = '3.60';
 var NOVEDADES_APP = [
-  'iPhone: corregido que en pantalla se veía código en vez de la app.',
-  'Secciones: una sola ventana con todas las secciones, sin filtros arriba.'];
+  'Registro inicial en una sola pantalla: cuenta, rol y jurisdicciones se guardan y no se repiten.',
+  'Supervisor: puede ver cualquiera de las 8 jurisdicciones, además de sus asignadas, con la vista guardada.',
+  'Carpetas de bases y SINAVE precargadas sin mostrar sus enlaces a otros roles.',
+  'iPhone: la selección de jurisdicciones se desplaza sin trabarse.'];
 /* v3.43: cola de ventanas centradas al inicio. Cada una se marca
    vista solo al cerrarla con OK/Empezar y no se repite. */
 var _colaVentanasInicio = [];
@@ -20179,56 +20296,115 @@ function mostrarVentanasInicio() {
 function mostrarBienvenida() {
   var el = $('#bienvenida');
   if (!el) return;
-  var a = estado.ajustes;
+  var a = estado.ajustes, r = registroCuenta(), b = borradorRegistro();
+  var esAndroid = !!(window.TableroNative && window.TableroNative.notify);
+  var nombreInicial = b.nombre || r.nombre || a.nombreSupervisor ||
+    cuentaGoogle().nombre || '';
+  var rolInicial = b.rol || r.rolSolicitado || 'supervisor';
+  var jursIniciales = (b.jurs && b.jurs.length) ? b.jurs :
+    ((r.jurs && r.jurs.length) ? r.jurs : a.jurs);
+  var todasInicial = !!b.todas || (!jursIniciales.length && a.verTodo);
   el.innerHTML = '<div class="hoja">' +
     '<h2>¡Bienvenido a Vectores Estatal!</h2>' +
-    '<p>Tu tablero de trabajo de vectores: casos, mapa de calor de ovitrampas, ' +
-    'nebulización, rociado, control larvario, entomología e insumos, filtrado a ' +
-    'tus jurisdicciones.</p>' +
-    '<label><b>¿Qué supervisor eres?</b>' +
-    '<input type="text" id="bv-nombre" placeholder="Tu nombre (opcional)" value="' +
-    esc(a.nombreSupervisor || '') + '"></label>' +
-    '<p class="t-detalle">Registro con tu cuenta de Google autorizada: ' +
-    (cuentaGoogle().correo ? 'conectada como <b>' + esc(cuentaGoogle().correo) + '</b>.' :
-      'conecta tu cuenta en Importar/Ajustes; en Android ábrelo en la versión web.') +
-    ' Tu rol queda pendiente hasta que el jefe lo apruebe.</p>' +
-    selectorRolHtml('bv-rol', registroCuenta().rolSolicitado) +
-    '<p><b>¿Cuáles son las jurisdicciones a tu cargo?</b></p>' +
+    '<p>Registro inicial en una sola pantalla: conecta tu cuenta, ' +
+    'elige rol y jurisdicciones. Todo se guarda en este teléfono ' +
+    'para no repetirlo.</p>' +
+    '<div class="formulario"><b>1. Tu cuenta de Google</b>' +
+    '<p class="t-detalle">' + (cuentaGoogle().correo
+      ? 'Conectada como <b>' + esc(cuentaGoogle().correo) + '</b>.'
+      : (esAndroid
+        ? 'En Android el registro con Google se completa en la versión web; tus datos de abajo quedan guardados aquí.'
+        : 'Conecta la cuenta autorizada; el correo sale de Google, no se escribe a mano.')) +
+    '</p>' +
+    (!cuentaGoogle().correo
+      ? '<button class="btn" id="bv-conectar" type="button">' +
+        (esAndroid ? 'Abrir registro web con Google' :
+          'Conectar mi cuenta de Google') + '</button>' : '') +
+    '</div>' +
+    '<label><b>2. Tu nombre</b>' +
+    '<input type="text" id="bv-nombre" placeholder="Tu nombre" value="' +
+    esc(nombreInicial) + '"></label>' +
+    selectorRolHtml('bv-rol', rolInicial) +
+    '<p><b>3. Jurisdicciones a tu cargo</b></p>' +
     '<div class="jur-lista">' + C.JURISDICCIONES.map(function (j) {
       return '<label><input type="checkbox" class="bv-jur" value="' + j.id + '"' +
-        (a.jurs.indexOf(j.id) >= 0 ? ' checked' : '') + '> ' + j.id + ' · ' +
+        (jursIniciales.indexOf(j.id) >= 0 ? ' checked' : '') + '> ' + j.id + ' · ' +
         esc(j.nombre) + (j.zonaMonterrey
           ? ' <span class="t-detalle">(zona ' + esc(j.zonaMonterrey) + ')</span>' : '') +
         '</label>';
     }).join('') + '</div>' +
     '<div class="jur-lista"><label><input type="checkbox" id="bv-todas"' +
-    (a.verTodo ? ' checked' : '') +
+    (todasInicial ? ' checked' : '') +
     '> <b>Todas las jurisdicciones (todo el estado)</b></label></div>' +
-    '<button class="btn grande" id="bv-guardar">Enviar solicitud de registro</button>' +
-    '<button class="btn-mini" id="bv-saltar" style="width:100%;padding:11px">Ahora no</button>' +
+    (r.error ? '<p class="alerta">' + esc(r.error) + '</p>' : '') +
+    '<p class="t-detalle">Las carpetas de bases y SINAVE ya vienen ' +
+    'precargadas. Tu acceso queda pendiente hasta que Ruben lo apruebe.</p>' +
+    '<button class="btn grande" id="bv-guardar" type="button">' +
+    (tokenDriveOAuthVigente() ? 'Enviar solicitud de registro' :
+      'Guardar y conectar mi cuenta') + '</button>' +
+    '<button class="btn-mini" id="bv-saltar" type="button" ' +
+    'style="width:100%;padding:11px">Ahora no</button>' +
     '</div>';
   el.classList.add('visible');
-  $('#bv-guardar').onclick = function () {
-    var sel = $$('.bv-jur').filter(function (c) { return c.checked; })
+  function leerBorrador(enviar) {
+    var sel = $$('.bv-jur', el).filter(function (c) { return c.checked; })
       .map(function (c) { return parseInt(c.value, 10); });
-    var nombreBv = $('#bv-nombre').value.trim();
-    var rolBv = $('#bv-rol') ? $('#bv-rol').value : 'supervisor';
-    if ($('#bv-todas').checked) sel = [];
-    enviarSolicitudRegistro(nombreBv, rolBv, sel).then(function () {
-      el.classList.remove('visible'); render();
-      alert('Solicitud enviada. Queda pendiente hasta que el jefe la apruebe.');
-    }).catch(function (e) {
-      registroCuenta().rolSolicitado = rolBv; registroCuenta().jurs = sel;
-      registroCuenta().nombre = nombreBv; registroCuenta().error = e.message;
-      estado.ajustes.bienvenidaVista = true; estado.ajustes.configurado = true;
-      guardarAjustes().then(function () {
-        el.classList.remove('visible'); estado.seccion = 'ajustes'; render(); alert(e.message); });
+    var todas = !!($('#bv-todas', el) && $('#bv-todas', el).checked);
+    return guardarBorradorRegistro($('#bv-nombre', el).value.trim(),
+      $('#bv-rol', el) ? $('#bv-rol', el).value : 'supervisor',
+      todas ? [] : sel, todas, enviar).then(function () {
+        return { nombre: $('#bv-nombre', el).value.trim(),
+          rol: $('#bv-rol', el) ? $('#bv-rol', el).value : 'supervisor',
+          jurs: todas ? [] : sel, todas: todas };
+      });
+  }
+  $$('input, select', el).forEach(function (campo) {
+    campo.addEventListener('input', function () { leerBorrador(); });
+    campo.addEventListener('change', function () { leerBorrador(); });
+  });
+  var btnConectar = $('#bv-conectar', el);
+  if (btnConectar) btnConectar.onclick = function () {
+    leerBorrador(true).then(function () {
+      if (esAndroid) {
+        var urlReg = 'https://rchua16.github.io/Vectores_estatal/';
+        if (window.TableroNative && window.TableroNative.abrirEnlace)
+          window.TableroNative.abrirEnlace(urlReg);
+        else window.open(urlReg, '_blank', 'noopener');
+      } else conectarDriveOAuth(false);
     });
   };
-  $('#bv-saltar').onclick = function () {
-    estado.ajustes.bienvenidaVista = true;
-    el.classList.remove('visible');
-    guardarAjustes();
+  $('#bv-guardar', el).onclick = function () {
+    leerBorrador(!tokenDriveOAuthVigente()).then(function (d) {
+      if (!tokenDriveOAuthVigente()) {
+        if (esAndroid) {
+          var urlReg2 = 'https://rchua16.github.io/Vectores_estatal/';
+          if (window.TableroNative && window.TableroNative.abrirEnlace)
+            window.TableroNative.abrirEnlace(urlReg2);
+          else window.open(urlReg2, '_blank', 'noopener');
+          alert('Tus datos quedaron guardados. Completa el registro con Google en la versión web.');
+        } else conectarDriveOAuth(false);
+        return;
+      }
+      return enviarSolicitudRegistro(d.nombre, d.rol, d.jurs).then(function () {
+        borradorRegistro().enviarAlConectar = false;
+        estado.ajustes.bienvenidaVista = true;
+        return guardarAjustes();
+      }).then(function () {
+        el.classList.remove('visible'); render();
+        alert('Solicitud enviada. Queda pendiente hasta que Ruben la apruebe.');
+      });
+    }).catch(function (e) {
+      registroCuenta().error = e.message;
+      estado.ajustes.bienvenidaVista = false;
+      guardarAjustes().then(function () { mostrarBienvenida(); });
+    });
+  };
+  $('#bv-saltar', el).onclick = function () {
+    leerBorrador(false).then(function () {
+      estado.ajustes.bienvenidaVista = true;
+      el.classList.remove('visible');
+      return guardarAjustes();
+    });
   };
 }
 
@@ -20265,6 +20441,8 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
      nuevo y borra el valor gigante anterior. */
   guardarDatos().catch(function () { /* se reintenta al importar */ });
   if (vals[1]) estado.ajustes = Object.assign(estado.ajustes, vals[1]);
+  aplicarCarpetasPrecargadas();
+  borradorRegistro();
   procesarRetornoOAuth();
   try {
     var paramsQR = new URLSearchParams(location.search || '');
@@ -20278,6 +20456,8 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
         estado.ajustes.jurs = jursQR; estado.ajustes.verTodo = false;
       }
       estado.ajustes.bienvenidaVista = false;
+      guardarBorradorRegistro(nombrePerfil(), registroCuenta().rolSolicitado,
+        estado.ajustes.jurs, !estado.ajustes.jurs.length);
     }
   } catch (e) {}
   if (recuperarAccesoExistente()) guardarAjustes();
@@ -20350,10 +20530,27 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     if (secInicial) estado.seccion = secInicial;
   }
   aplicarTema();
+  var completarRegistroInicial = function () {
+    var b = borradorRegistro();
+    if (!b.enviarAlConectar || !tokenDriveOAuthVigente() ||
+        registroCuenta().estado === 'pendiente' || registroAprobado())
+      return Promise.resolve(false);
+    return enviarSolicitudRegistro(b.nombre || nombrePerfil(), b.rol,
+      b.todas ? [] : b.jurs).then(function () {
+        b.enviarAlConectar = false;
+        estado.ajustes.bienvenidaVista = true;
+        return guardarAjustes();
+      }).then(function () { return true; }).catch(function (e) {
+        registroCuenta().error = e.message;
+        estado.ajustes.bienvenidaVista = false;
+        return guardarAjustes().then(function () { return false; });
+      });
+  };
   if (tokenDriveOAuthVigente() && !cuentaGoogle().correo)
-    obtenerPerfilGoogle().then(function () { return sincronizarRegistro(); }).then(render);
+    obtenerPerfilGoogle().then(function () { return sincronizarRegistro(); })
+      .then(completarRegistroInicial).then(render);
   else if (idCarpetaRegistro() && (tokenDriveOAuthVigente() || hayPuenteDrive()))
-    sincronizarRegistro().then(render);
+    sincronizarRegistro().then(completarRegistroInicial).then(render);
   mostrarBloqueo(function () {
     render();
     if (!estado.ajustes.bienvenidaVista) mostrarBienvenida();
