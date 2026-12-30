@@ -17661,6 +17661,13 @@ function secImportar() {
     '<button class="btn-mini" id="pedir-aprobacion-drive">Pedir aprobación</button>' +
     (estado.ajustes.driveOAuthConectado
       ? ' <button class="btn-mini" id="desconectar-drive-oauth">Desconectar cuenta</button>' : '') +
+    '<details><summary><b>Una sola vez: registrar OAuth Android en Google Cloud</b></summary>' +
+    '<ol><li>Entra a <b>console.cloud.google.com</b> con la cuenta de trabajo y abre el proyecto <b>Vectores Estatal</b>.</li>' +
+    '<li><b>APIs y servicios → Credenciales → Crear credenciales → ID de cliente OAuth → Android</b>.</li>' +
+    '<li>Nombre: <b>Vectores Estatal Android</b>. Paquete: <b>com.coso.tablerovectorial</b>.</li>' +
+    '<li>Huella SHA-1: <b>5C:72:69:A5:0E:97:75:1F:8E:88:80:31:BD:92:79:2C:EE:54:7D:8B</b>.</li>' +
+    '<li>Crea el cliente. No pegues ningún secreto en la app; después toca <b>Conectar mi cuenta de Google</b>.</li></ol>' +
+    '<p class="t-detalle">Sin este registro Google rechaza el token Android aunque la carpeta esté restringida. Cada compañero además debe estar autorizado en Drive y como usuario de prueba OAuth mientras la app no esté verificada.</p></details>' +
     (estado.ajustes.driveUltimaSync
       ? '<p class="t-detalle">Última sincronización: ' +
         esc(fechaHoraLocal(estado.ajustes.driveUltimaSync)) + '</p>' : '') +
@@ -20241,7 +20248,7 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 /* ---------- novedades tras actualizar (v3.33) ---------- */
-var VERSION_APP = '3.62';
+var VERSION_APP = '3.63';
 var NOVEDADES_APP = [
   'Android: conecta tu cuenta de Google autorizada una vez en la app y SINAVE/bases se sincronizan en automático sin enlace público.',
   'Carpetas restringidas precargadas sin mostrar enlaces: solo cuentas autorizadas en Drive bajan información; sin acceso se pide aprobación.'];
