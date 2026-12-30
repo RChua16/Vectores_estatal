@@ -1,8 +1,8 @@
 {
-  "versionCode": 79,
-  "versionName": "3.58",
-  "cambios": "Secciones en una sola ventana sin filtros; Nebulización, Entomología y Entomovirología completas sin partir palabras",
+  "versionCode": 80,
+  "versionName": "3.59",
+  "cambios": "iPhone: corregido que en pantalla se veía código en vez de la app; Secciones en una sola ventana sin filtros",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "567630375dc399b9eebd5fff81b58e6783a2c3ad6301f17a44aeb07af5d2648d",
+  "sha256": "90fac3ecb5e951ddfc5a431ba4bf47941bfc4867b80d34d2714bcd2527218ed1",
   "tamano": 3455159
 }
