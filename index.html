@@ -8911,12 +8911,11 @@ function importarArchivos(files, salida) {
           function () { ocultarCargando(); render(); });
 }
 
-/* ---------- sincronización carpeta Drive (enlace público) ----------
-   Lista la carpeta con la vista incrustada pública y descarga los Excel
-   sin selector manual. Solo funciona si la carpeta está compartida como
-   «Cualquiera con el enlace: Lector». La descarga la hace el puente
-   nativo (sin CORS); en navegador se intenta fetch directo.
-   Sin contraseñas: nunca se piden ni se guardan. */
+/* ---------- sincronización carpetas Drive restringidas ----------
+   Web/iPhone: API oficial con la cuenta Google autorizada de cada
+   quien. Android: puente nativo solo tras registro aprobado; si
+   Drive bloquea por carpeta restringida, se pide aprobación y no
+   se sugiere abrirla por enlace público. Sin contraseñas. */
 var _driveCallbacks = {}, _driveProgress = {}, _driveSeq = 0;
 window.__tvDrive = function (id, respuesta) {
   var cb = _driveCallbacks[id];
@@ -9274,16 +9273,10 @@ var MENSAJE_DRIVE_IOS =
   'Mientras tanto puedes importar desde <b>Archivos</b> con ' +
   '<b>«Elegir archivos (Excel o SINAVE .rar/.txt)»</b>.</div>';
 var MENSAJE_DRIVE_BLOQUEADO =
-  '<div class="error-drive"><b>No pude leer la carpeta.</b> Google respondió como si ' +
-  'estuviera restringida. Para que la sincronización automática funcione sin cuentas, ' +
-  'la carpeta debe estar compartida así: en Drive, clic derecho en la carpeta → ' +
-  'Compartir → en «Acceso general» elige <b>«Cualquiera con el enlace»</b> con rol ' +
-  '<b>Lector</b>, y pega aquí ese enlace. Ojo: con ese ajuste, cualquiera que obtenga ' +
-  'el enlace puede descargar los archivos, incluida la base de dengue con datos ' +
-  'personales. Si prefieres mantenerla restringida a cuentas autorizadas, la app ' +
-  'necesita el acceso con cuentas de Google (OAuth), que requiere registrar la app ' +
-  'en Google Cloud; mientras tanto puedes importar los Excel a mano con el selector ' +
-  'de arriba.</div>';
+  '<div class="error-drive"><b>Tu cuenta no tiene acceso a la carpeta restringida.</b> ' +
+  'No se abre por enlace público. Conecta en la versión web la cuenta de Google ' +
+  'autorizada en Drive; si todavía no te la comparten, pide aprobación a Ruben ' +
+  'con ese correo, tu rol y tus jurisdicciones.</div>';
 function listarCarpetaDrive(idCarpeta, profundidad, vistos, ruta, omitir) {
   profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
   if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
@@ -10241,9 +10234,9 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     }
     if (soloSinave) _syncSinaveOk = false;
     estado.ajustes.driveUltimoError = e.bloqueoDrive
-      ? 'la carpeta parece restringida; compártela como «Cualquiera con el enlace: Lector» o conecta tu cuenta autorizada en la versión web.'
+      ? 'la carpeta está restringida; conecta tu cuenta de Google autorizada en la versión web o pide aprobación a Ruben.'
       : (e.sinAccesoDrive
-        ? 'tu cuenta de Google no tiene acceso a esa carpeta; pide que te la compartan con ese correo.'
+        ? 'tu cuenta de Google no tiene acceso a esa carpeta restringida; pide aprobación a Ruben con ese correo.'
         : mensajeErrorDrive(e));
     _syncUltimosFallos = 1;
     if (esErrorRedDrive(e)) programarReintentoSyncRed();
@@ -10251,7 +10244,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     log.innerHTML = e.bloqueoDrive ? MENSAJE_DRIVE_BLOQUEADO
       : '<div class="error-drive"><b>No se pudo sincronizar:</b> ' +
         esc(estado.ajustes.driveUltimoError) +
-        ' Revisa tu conexión y el enlace de la carpeta.</div>';
+        ' Revisa tu conexión; el enlace no se muestra por seguridad.</div>';
     return 0;
   });
 }
@@ -12095,6 +12088,25 @@ function selectorRolHtml(id, seleccionado) {
 var _solicitudesRegistro = [];
 /* v3.39: único aprobador, cuenta de trabajo de Ruben. */
 var CORREO_APROBADOR_REGISTRO = 's6.drive.aedes@gmail.com';
+function pedirAprobacionAcceso() {
+  var b = (estado.ajustes.registroBorrador || {});
+  var r = registroCuenta();
+  var nombre = b.nombre || r.nombre || nombrePerfil() || '';
+  var correo = correoRegistro() || '';
+  var rol = b.rol || r.rolSolicitado || 'supervisor';
+  var jurs = b.todas ? 'Todas' : ((b.jurs && b.jurs.length ? b.jurs :
+    (r.jurs || [])).join(', ') || 'Sin definir');
+  var asunto = encodeURIComponent('Vectores Estatal: pedir aprobación de acceso');
+  var cuerpo = encodeURIComponent('Hola Ruben, pido aprobación para Vectores Estatal.\n\n' +
+    'Nombre: ' + nombre + '\nCorreo de Google: ' + correo +
+    '\nRol: ' + rol + '\nJurisdicciones: ' + jurs +
+    '\n\nMi cuenta todavía no tiene acceso a las carpetas restringidas.');
+  var url = 'mailto:' + CORREO_APROBADOR_REGISTRO + '?subject=' + asunto +
+    '&body=' + cuerpo;
+  if (window.TableroNative && window.TableroNative.abrirEnlace)
+    window.TableroNative.abrirEnlace(url);
+  else window.location.href = url;
+}
 function esAprobadorRegistro(correo) {
   return String(correo || correoCuentaRegistro() || '').trim().toLowerCase() === CORREO_APROBADOR_REGISTRO;
 }
@@ -12171,7 +12183,7 @@ function subirJsonRegistro(nombre, objeto) {
         headers: { 'Content-Type': 'multipart/related; boundary=' + limite }, body: cuerpo });
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status === 403
-        ? 'Tu cuenta no tiene permiso de edición en la carpeta autorizada; pide a Ruben acceso de editor solo para registrarte.'
+        ? 'Tu cuenta no tiene acceso a la carpeta restringida; tu registro quedó guardado y debes pedir aprobación a Ruben con ese correo.'
         : 'Drive rechazó el registro (HTTP ' + r.status + ').');
       return r.json();
     });
@@ -17421,19 +17433,13 @@ function analisisIndicadores(probables, confirmados, geo, conCoord, pend, phmr, 
 }
 
 function camposCarpetasHtml() {
-  /* v3.60: enlaces precargados no visibles a otros roles; solo el
-     aprobador puede verlos/cambiarlos. */
-  if (!esAprobadorRegistro())
-    return '<p class="t-detalle"><b>Carpetas autorizadas precargadas.</b> ' +
-      'Bases y descargas SINAVE ya están vinculadas; no necesitas pegar ' +
-      'ningún enlace.</p>';
-  return '<label>Enlace o ID de la carpeta de bases (Excel)' +
-    '<input id="carpeta-drive" value="' + esc(estado.ajustes.carpetaDrive) +
-    '" placeholder="https://drive.google.com/drive/folders/…"></label>' +
-    '<label>Enlace o ID de la carpeta de descargas SINAVE (.rar/.txt)' +
-    '<input id="carpeta-sinave" value="' +
-    esc(estado.ajustes.carpetaSinave || '') +
-    '" placeholder="Carpeta aparte con Dengue/Zika/Chikungunya de SINAVE"></label>';
+  /* v3.61: IDs precargados no visibles en la interfaz para ningún
+     rol. La seguridad real es el permiso restringido en Drive:
+     solo cuentas Google autorizadas pueden leer/sincronizar. */
+  return '<p class="t-detalle"><b>Carpetas restringidas precargadas.</b> ' +
+    'Bases y descargas SINAVE ya están vinculadas sin mostrar enlaces. ' +
+    'Solo sincroniza una cuenta de Google autorizada en Drive; si la ' +
+    'tuya no tiene acceso, pide aprobación a Ruben.</p>';
 }
 function borradorRegistro() {
   if (!estado.ajustes.registroBorrador)
@@ -17495,7 +17501,8 @@ function secImportar() {
       '<button class="btn" id="conectar-drive-oauth">' +
       (conectado ? 'Reconectar mi cuenta de Google'
         : 'Conectar mi cuenta de Google') + '</button> ' +
-      '<button class="btn" id="sincronizar-drive">Sincronizar ahora</button>' +
+      '<button class="btn" id="sincronizar-drive">Sincronizar ahora</button> ' +
+      '<button class="btn-mini" id="pedir-aprobacion-drive">Pedir aprobación</button>' +
       (a.driveOAuthConectado || conectado
         ? ' <button class="btn-mini" id="desconectar-drive-oauth">' +
           'Desconectar cuenta</button>' : '') +
@@ -17573,15 +17580,17 @@ function secImportar() {
     'cambiaron. Las bases de años anteriores (2023-2025) quedan ' +
     '<b>congeladas</b>: se bajan una vez y ya no se cuentan ni se ' +
     'revisan en ninguna sincronización. ' +
-    'Funciona si la carpeta está compartida como <b>«Cualquiera con el enlace: ' +
-    'Lector»</b>. Puedes quitar de la carpeta FORMULAS OV y OVITRAMPAS ' +
+    'Las carpetas están <b>restringidas a cuentas autorizadas</b>; ' +
+    'si tu cuenta no tiene acceso, pide aprobación a Ruben. Puedes ' +
+    'quitar de la carpeta FORMULAS OV y OVITRAMPAS ' +
     'GEORREFERENCIADAS: solo se necesita PRIMARIO_OV.</p>' +
     '<div class="formulario">' + camposCarpetasHtml() +
     '<p class="t-detalle">Las descargas SINAVE se guardan en su propia carpeta ' +
     'y se leen aparte para casos recientes y la notificación de la mañana: ' +
     '<b>la base Dengue existente y su parte de Rociados/plataforma no se ' +
     'modifican</b>.</p>' +
-    '<button class="btn" id="sincronizar-drive">Sincronizar carpeta</button>' +
+    '<button class="btn" id="sincronizar-drive">Sincronizar carpeta</button> ' +
+    '<button class="btn-mini" id="pedir-aprobacion-drive">Pedir aprobación</button>' +
     (estado.ajustes.driveUltimaSync
       ? '<p class="t-detalle">Última sincronización: ' +
         esc(fechaHoraLocal(estado.ajustes.driveUltimaSync)) + '</p>' : '') +
@@ -19521,6 +19530,8 @@ function enlazar() {
       sincronizarDrive($('#drive-salida'), false);
     });
   };
+  var btnPedir = $('#pedir-aprobacion-drive');
+  if (btnPedir) btnPedir.onclick = pedirAprobacionAcceso;
   var btnConectar = $('#conectar-drive-oauth');
   if (btnConectar) btnConectar.onclick = function () {
     guardarCamposDrive().then(function () {
@@ -20152,11 +20163,11 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 /* ---------- novedades tras actualizar (v3.33) ---------- */
-var VERSION_APP = '3.60';
+var VERSION_APP = '3.61';
 var NOVEDADES_APP = [
   'Registro inicial en una sola pantalla: cuenta, rol y jurisdicciones se guardan y no se repiten.',
   'Supervisor: puede ver cualquiera de las 8 jurisdicciones, además de sus asignadas, con la vista guardada.',
-  'Carpetas de bases y SINAVE precargadas sin mostrar sus enlaces a otros roles.',
+  'Carpetas restringidas precargadas sin mostrar enlaces: solo cuentas de Google autorizadas sincronizan; sin acceso se pide aprobación.',
   'iPhone: la selección de jurisdicciones se desplaza sin trabarse.'];
 /* v3.43: cola de ventanas centradas al inicio. Cada una se marca
    vista solo al cerrarla con OK/Empezar y no se repite. */
