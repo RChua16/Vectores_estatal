@@ -452,6 +452,25 @@ td:first-child,th:first-child{min-width:88px}
 .bio-grafica{width:100%;height:auto;background:var(--superficie);border:1px solid var(--borde);border-radius:14px}
 .bio-firma{width:100%;height:150px;background:#fff;border:1px solid var(--borde);border-radius:12px;touch-action:none}
 .bio-formatos{margin:12px 0}
+
+/* v3.55 (Ruben, 30/12/2026): en oscuro los filtros/selects salían
+   blancos con texto claro invisible porque solo se fijaba el color
+   del texto y el fondo quedaba el blanco por defecto del WebView.
+   Todo control toma fondo y texto del tema, también sus opciones. */
+html[data-tema="claro"]{color-scheme:light}
+html[data-tema="oscuro"]{color-scheme:dark}
+input:not([type=checkbox]):not([type=radio]),select,textarea{
+  background:var(--superficie2);color:var(--texto);
+  border:1px solid var(--borde)}
+select option,select optgroup{background:var(--superficie);color:var(--texto)}
+input::placeholder,textarea::placeholder{color:var(--gris);opacity:1}
+input:disabled,select:disabled,textarea:disabled{opacity:.65}
+#barra-anio select,.formulario input,.formulario select,.formulario textarea,
+.controles select,.controles input:not([type=checkbox]):not([type=radio]),
+.bio-rejilla input,#bienvenida input[type=text]{
+  background:var(--superficie2);color:var(--texto)}
+#vista-jurs{display:flex;flex-wrap:wrap;gap:8px}
+#vista-jurs .chip{flex:1 1 150px}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -6869,8 +6888,8 @@ function actualizarEncabezado() {
   if (av) av.innerHTML = cuentaGoogle().foto
     ? '<img src="' + esc(cuentaGoogle().foto) + '" alt="">'
     : esc(inicialesPerfil());
-  var sub = estado.ajustes.verTodo ? 'Todo el estado (8 jurisdicciones)'
-    : 'Jurisdicciones ' + estado.ajustes.jurs.join(' y ');
+  var sub = etiquetaJursActivas() +
+    (jursActivas() ? '' : ' (8 jurisdicciones)');
   var el = $('#subtitulo');
   if (el) el.textContent = sub + ' · Año ' + anioActivo() + ' · ' + etiquetaRol() + (navigator.onLine === false ? ' · Sin internet' : '');
 }
@@ -6997,7 +7016,7 @@ function mostrarBloqueo(alDesbloquear) {
 
 var estado = {
   datos: {},        
-  ajustes: { jurs: [4, 7], verTodo: false, cortes: { amarillo: 25, naranja: 50, rojo: 100 },
+  ajustes: { jurs: [4, 7], verTodo: false, jurVistaModo: '', jursVista: [], cortes: { amarillo: 25, naranja: 50, rojo: 100 },
     carpetaDrive: '', carpetaSinave: '', notificaciones: true, configurado: false, equivalencias: {},
     anio: null, anioComparar: null, nombreSupervisor: '', bienvenidaVista: false,
     driveArchivos: {}, driveUltimaSync: null, driveUltimaSyncComponentes: null,
@@ -7025,9 +7044,82 @@ var estado = {
   
   seccion: 'inicio'
 };
+
+function puedeCambiarVistaJurs() {
+  return registroAprobado() && rolCuenta() === 'supervisor';
+}
+function jursVistaGuardada() {
+  var asignadas = estado.ajustes.jurs || [];
+  var base = asignadas.length ? asignadas
+    : C.JURISDICCIONES.map(function (j) { return j.id; });
+  return (estado.ajustes.jursVista || []).filter(function (j, i, a) {
+    return base.indexOf(j) >= 0 && a.indexOf(j) === i;
+  });
+}
 function jursActivas() {
+  if (rolCuenta() === 'jefe') return null;
+  if (puedeCambiarVistaJurs()) {
+    if (estado.ajustes.jurVistaModo === 'todo') return null;
+    if (estado.ajustes.jurVistaModo === 'solo') {
+      var vista = jursVistaGuardada();
+      if (vista.length) return vista;
+    }
+    if (estado.ajustes.jurVistaModo === 'mis')
+      return estado.ajustes.jurs.length ? estado.ajustes.jurs : null;
+  }
   return (estado.ajustes.verTodo || !estado.ajustes.jurs.length)
     ? null : estado.ajustes.jurs;
+}
+function etiquetaJursActivas() {
+  var activas = jursActivas();
+  if (!activas) return 'Todo el estado';
+  return (activas.length === 1 ? 'Jurisdicción ' : 'Jurisdicciones ') +
+    activas.join(' y ');
+}
+function guardarVistaJurs(modo, vista) {
+  if (!puedeCambiarVistaJurs()) return false;
+  estado.ajustes.jurVistaModo = modo;
+  estado.ajustes.jursVista = modo === 'solo' ? (vista || []).slice() : [];
+  estado.ajustes.verTodo = modo === 'todo';
+  estado.ajustes.configurado = true;
+  guardarAjustes();
+  return true;
+}
+function bloqueVistaJursHtml() {
+  if (!puedeCambiarVistaJurs()) {
+    var rol = rolCuenta();
+    return '<h3>Jurisdicciones</h3><div class="controles">' +
+      '<p class="t-detalle">' + (rol === 'jefe'
+        ? 'Como jefe ves <b>todo el estado</b>; la selección de una sola jurisdicción es solo para supervisores.'
+        : 'Ves solo tus jurisdicciones asignadas; la selección guardada de vista es solo para supervisores.') +
+      '</p></div>';
+  }
+  var asignadas = estado.ajustes.jurs.length ? estado.ajustes.jurs
+    : C.JURISDICCIONES.map(function (j) { return j.id; });
+  var modo = estado.ajustes.jurVistaModo ||
+    (estado.ajustes.verTodo ? 'todo' : 'mis');
+  var vista = jursVistaGuardada();
+  function boton(valor, texto, activa) {
+    return '<button type="button" class="chip' + (activa ? ' activa' : '') +
+      '" data-jur-vista="' + valor + '" aria-pressed="' +
+      (activa ? 'true' : 'false') + '">' + texto + '</button>';
+  }
+  return '<h3>Ver ahora (solo supervisor)</h3><div class="controles">' +
+    '<p class="t-detalle">Tu selección se <b>guarda en este teléfono</b> y ' +
+    'la puedes cambiar cuando quieras. No cambia tus jurisdicciones ' +
+    'asignadas del registro aprobado.</p>' +
+    '<div class="fila-botones" id="vista-jurs">' +
+    boton('mis', 'Mis jurisdicciones (' + asignadas.join(' y ') + ')',
+      modo === 'mis') +
+    asignadas.map(function (id) {
+      var j = C.JURISDICCIONES.filter(function (x) { return x.id === id; })[0];
+      return boton('solo:' + id, 'Solo ' + id + ' · ' +
+        esc(j ? j.nombre : ''), modo === 'solo' &&
+        vista.length === 1 && vista[0] === id);
+    }).join('') +
+    boton('todo', 'Todas (todo el estado)', modo === 'todo') +
+    '</div><p class="t-detalle">Ahora ves: <b>' +
+    esc(etiquetaJursActivas()) + '</b>.</p></div>';
 }
 
 function jursAsignadas() {
@@ -10213,8 +10305,7 @@ function descargarImagenHQ(canvasId, titulo) {
   ctx.font = 'bold 46px Inter, sans-serif';
   var lineasTitulo = lineasTextoHQ(ctx, titulo || canvasId, anchoGrafica);
   var altoCabecera = 84 + lineasTitulo.length * 56 + 26;
-  var sub = (estado.ajustes.verTodo ? 'Todo el estado'
-    : 'Jurisdicciones ' + estado.ajustes.jurs.join(' y ')) +
+  var sub = etiquetaJursActivas() +
     ' · Año ' + anioActivo() + ' · ' +
     new Date().toLocaleDateString('es-MX');
   ctx.font = '29px Inter, sans-serif';
@@ -10661,8 +10752,7 @@ function textoResumenSemanal(r) {
   var lineas = ['Resumen semanal Vectores Estatal · Semana ' +
     (r.semana || '—') + (r.semanaAnterior
       ? ' vs semana ' + r.semanaAnterior : '') + ' · ' +
-    (estado.ajustes.verTodo ? 'Todo el estado'
-      : 'Jurisdicciones ' + estado.ajustes.jurs.join(' y '))];
+    etiquetaJursActivas()];
   r.filas.forEach(function (f) {
     lineas.push('- ' + f.etiqueta + ': ' +
       (f.actual == null ? '—' : fmt(f.actual, f.decimales || 0)) +
@@ -10806,8 +10896,7 @@ function presTarjeta(titulo, valor, detalle) {
     '<div class="pres-d">' + esc(detalle) + '</div></div>';
 }
 function abrirPresentacion() {
-  presentacionJur = estado.ajustes.verTodo ? null
-    : (estado.ajustes.jurs[0] || null);
+  presentacionJur = jursActivas() ? (jursActivas()[0] || null) : null;
   pintarPresentacion();
 }
 function cerrarPresentacion() {
@@ -11257,7 +11346,17 @@ function aplicarDecisionRegistro(solicitud, decision) {
       r.rolAprobado = decision.rolAprobado || solicitud.rolSolicitado;
       estado.ajustes.rol = r.rolAprobado;
       estado.ajustes.jurs = (decision.jurs || solicitud.jurs || []).slice();
-      estado.ajustes.verTodo = r.rolAprobado === 'jefe' || !estado.ajustes.jurs.length;
+      
+      estado.ajustes.jursVista = jursVistaGuardada();
+      if (estado.ajustes.jurVistaModo === 'solo' &&
+          !estado.ajustes.jursVista.length)
+        estado.ajustes.jurVistaModo = 'mis';
+      if (!(r.rolAprobado === 'supervisor' &&
+            estado.ajustes.jurVistaModo))
+        estado.ajustes.verTodo = r.rolAprobado === 'jefe' ||
+          !estado.ajustes.jurs.length;
+      else estado.ajustes.verTodo =
+        estado.ajustes.jurVistaModo === 'todo';
       estado.ajustes.configurado = true;
     }
   } else if (r.estado !== 'aprobado') r.estado = 'pendiente';
@@ -16662,15 +16761,19 @@ function secAjustes() {
       '> Entrar con huella o rostro (con PIN de respaldo)</label>' : '') +
     '<button class="btn" id="guardar-pin">' +
     (a.pinHash ? 'Guardar PIN y biométricos' : 'Activar PIN') + '</button></div>' +
-    '<h3>Jurisdicciones a tu cargo</h3><div class="controles">' +
+    bloqueVistaJursHtml() +
+    '<h3>Jurisdicciones a tu cargo (registro)</h3><div class="controles">' +
+    (registroAprobado()
+      ? '<p class="t-detalle">Asignadas y aprobadas en tu registro. ' +
+        'Para cambiarlas envía una solicitud nueva; para ver solo una ' +
+        'usa «Ver ahora» (solo supervisor).</p>' : '') +
     C.JURISDICCIONES.map(function (j) {
       return '<label><input type="checkbox" class="jur-check" value="' + j.id + '"' +
-        (a.jurs.indexOf(j.id) >= 0 ? ' checked' : '') + '> ' + j.id + ' · ' + esc(j.nombre) +
+        (a.jurs.indexOf(j.id) >= 0 ? ' checked' : '') +
+        (registroAprobado() ? ' disabled' : '') + '> ' + j.id + ' · ' + esc(j.nombre) +
         (j.zonaMonterrey ? ' <span class="t-detalle">(zona ' + esc(j.zonaMonterrey) + ')</span>' : '') +
         '</label>';
-    }).join('') +
-    '<label><input type="checkbox" id="ver-todo"' + (a.verTodo ? ' checked' : '') +
-    '> Todas las jurisdicciones (todo el estado)</label></div>' +
+    }).join('') + '</div>' +
     '<h3>Semáforo PHMR (cortes)</h3><div class="formulario">' +
     '<label>Amarillo desde<input id="corte-amarillo" type="number" value="' + a.cortes.amarillo + '"></label>' +
     '<label>Naranja desde<input id="corte-naranja" type="number" value="' + a.cortes.naranja + '"></label>' +
@@ -17934,9 +18037,10 @@ function enlazar() {
       var sel = $$('.jur-check').filter(function (c) { return c.checked; })
         .map(function (c) { return parseInt(c.value, 10); });
       
-      if (registroAprobado()) { guardarAjustes(); return; }
+      if (registroAprobado()) { render(); return; }
       estado.ajustes.jurs = sel;
-      if (!sel.length) estado.ajustes.verTodo = true;
+      estado.ajustes.jurVistaModo = ''; estado.ajustes.jursVista = [];
+      estado.ajustes.verTodo = !sel.length;
       estado.ajustes.configurado = true; guardarAjustes(); render();
     };
   });
@@ -17956,7 +18060,6 @@ function enlazar() {
   if (btnRegistro) btnRegistro.onclick = function () {
     var selReg = $$('.jur-check').filter(function (c) { return c.checked; })
       .map(function (c) { return parseInt(c.value, 10); });
-    if (($('#ver-todo') || {}).checked) selReg = [];
     enviarSolicitudRegistro($('#nombre-supervisor').value.trim(),
       $('#rol-cuenta') ? $('#rol-cuenta').value : 'supervisor', selReg)
       .then(function () { alert('Solicitud enviada; pendiente de aprobación de Ruben.'); render(); })
@@ -18062,8 +18165,15 @@ function enlazar() {
       if (canvas && canvas._redibujar) canvas._redibujar();
     };
   });
-  var vt = $('#ver-todo');
-  if (vt) vt.onchange = function () { estado.ajustes.verTodo = vt.checked; guardarAjustes(); render(); };
+  $$('[data-jur-vista]').forEach(function (b) {
+    b.onclick = function () {
+      var valor = b.dataset.jurVista;
+      if (valor.indexOf('solo:') === 0)
+        guardarVistaJurs('solo', [parseInt(valor.slice(5), 10)]);
+      else guardarVistaJurs(valor, []);
+      render();
+    };
+  });
   var cortes = $('#guardar-cortes');
   if (cortes) cortes.onclick = function () {
     estado.ajustes.cortes = { amarillo: +$('#corte-amarillo').value || 25,
@@ -18509,11 +18619,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.54';
+var VERSION_APP = '3.55';
 var NOVEDADES_APP = [
-  'Sincronización corregida: los años anteriores congelados ya no cuentan ni se revisan (ya no sale 1/24).',
-  'PRIMARIO_OV va al final y no se vuelve a bajar si no cambió en Drive.',
-  'Si falla la red, el aviso sale en español, se reintenta solo al recuperar la conexión y la última sincronización solo se marca cuando sí completó, con hora local.'];
+  'Solo supervisores: en Ajustes, «Ver ahora» guarda tu selección —solo una de tus jurisdicciones, tus jurisdicciones o todas— y la puedes cambiar cuando quieras. Jefe ve todo el estado y técnico solo las asignadas.',
+  'Modo oscuro corregido: los filtros y selectores ya no salen blancos; se leen en claro y en oscuro.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
