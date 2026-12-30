@@ -9054,14 +9054,68 @@ function base64ABuffer(b64) {
 function hayPuenteDrive() {
   return !!(window.TableroNative && window.TableroNative.driveFetchText);
 }
+function esGoogleNativoAndroid() {
+  return !!(window.TableroNative && window.TableroNative.googleToken);
+}
+/* v3.62: token Android solo en memoria; Android lo renueva en fondo
+   tras conectar la cuenta autorizada una vez. Nunca enlace público. */
+var _tokenGoogleAndroid = '', _tokenGoogleAndroidExpira = 0;
+var _promesaTokenGoogleAndroid = null;
+function tokenActualDrive() {
+  return esGoogleNativoAndroid() ? _tokenGoogleAndroid
+    : estado.ajustes.driveOAuthToken;
+}
 function tokenDriveOAuthVigente() {
-  return !!(estado.ajustes.driveOAuthToken &&
-    Date.now() < (estado.ajustes.driveOAuthExpira || 0) - 60000);
+  var expira = esGoogleNativoAndroid() ? _tokenGoogleAndroidExpira
+    : (estado.ajustes.driveOAuthExpira || 0);
+  return !!(tokenActualDrive() && Date.now() < expira - 60000);
+}
+function asegurarTokenDrive(interactivo) {
+  if (tokenDriveOAuthVigente()) return Promise.resolve(true);
+  if (!esGoogleNativoAndroid()) {
+    var e0 = new Error('Conecta tu cuenta de Google autorizada.');
+    e0.necesitaConexionGoogle = true;
+    return Promise.reject(e0);
+  }
+  if (_promesaTokenGoogleAndroid) return _promesaTokenGoogleAndroid;
+  var metodo = interactivo ? 'googleConectar' : 'googleToken';
+  _promesaTokenGoogleAndroid = driveNativoArgs(metodo, [], 180000)
+    .then(function (r) {
+      _promesaTokenGoogleAndroid = null;
+      if (!r || !r.ok || !r.token) {
+        var e = new Error((r && r.error) ||
+          'Conecta tu cuenta de Google autorizada en la app.');
+        e.necesitaConexionGoogle = !!(r && r.necesitaConexion);
+        estado.ajustes.driveOAuthError = e.message;
+        guardarAjustes();
+        throw e;
+      }
+      _tokenGoogleAndroid = r.token;
+      _tokenGoogleAndroidExpira = Date.now() + 50 * 60000;
+      estado.ajustes.driveOAuthConectado = true;
+      estado.ajustes.driveOAuthError = '';
+      if (r.correo) {
+        cuentaGoogle().correo = String(r.correo).toLowerCase();
+        registroCuenta().correo = cuentaGoogle().correo;
+      }
+      return guardarAjustes().then(function () { return true; });
+    }, function (e) {
+      _promesaTokenGoogleAndroid = null;
+      e.necesitaConexionGoogle = true;
+      estado.ajustes.driveOAuthError = e.message;
+      guardarAjustes();
+      throw e;
+    });
+  return _promesaTokenGoogleAndroid;
 }
 function redirectUriOAuth() {
   return location.origin + location.pathname;
 }
 function conectarDriveOAuth(silencioso) {
+  if (esGoogleNativoAndroid())
+    return asegurarTokenDrive(!silencioso).then(function () {
+      return obtenerPerfilGoogle();
+    });
   var clientId = clientIdDriveOAuth();
   var state = Math.random().toString(36).slice(2) +
     Math.random().toString(36).slice(2);
@@ -9119,9 +9173,11 @@ function procesarRetornoOAuth() {
   guardarAjustes();
 }
 function obtenerPerfilGoogle() {
+  if (esGoogleNativoAndroid())
+    return Promise.resolve(!!cuentaGoogle().correo);
   if (!tokenDriveOAuthVigente() || !window.fetch) return Promise.resolve(false);
   return fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-    headers: { Authorization: 'Bearer ' + estado.ajustes.driveOAuthToken }
+    headers: { Authorization: 'Bearer ' + tokenActualDrive() }
   }).then(function (r) { return r.ok ? r.json() : null; })
   .then(function (p) {
     if (!p) return false;
@@ -9137,6 +9193,18 @@ function obtenerPerfilGoogle() {
   }).catch(function () { return false; });
 }
 function desconectarDriveOAuth() {
+  if (esGoogleNativoAndroid()) {
+    var tokenAndroid = _tokenGoogleAndroid;
+    _tokenGoogleAndroid = ''; _tokenGoogleAndroidExpira = 0;
+    estado.ajustes.driveOAuthConectado = false;
+    estado.ajustes.driveOAuthError = '';
+    estado.ajustes.cuentaGoogle = { nombre: '', correo: '', foto: '' };
+    var promesa = window.TableroNative.googleDesconectar
+      ? driveNativoArgs('googleDesconectar', [tokenAndroid], 60000)
+          .catch(function () {})
+      : Promise.resolve();
+    return promesa.then(function () { return guardarAjustes(); });
+  }
   var token = estado.ajustes.driveOAuthToken;
   estado.ajustes.driveOAuthToken = '';
   estado.ajustes.driveOAuthExpira = 0;
@@ -9148,17 +9216,28 @@ function desconectarDriveOAuth() {
       encodeURIComponent(token), { method: 'POST' }).catch(function () {});
   return guardarAjustes();
 }
-function driveApiFetch(url, opciones) {
+function driveApiFetch(url, opciones, reintento401) {
   opciones = opciones || {};
-  opciones.headers = opciones.headers || {};
-  opciones.headers.Authorization =
-    'Bearer ' + estado.ajustes.driveOAuthToken;
+  opciones.headers = Object.assign({}, opciones.headers || {});
+  opciones.headers.Authorization = 'Bearer ' + tokenActualDrive();
   return fetch(url, opciones).catch(function (e) {
     throw new Error(mensajeErrorDrive(e));
   }).then(function (r) {
+    if (r.status === 401 && esGoogleNativoAndroid() && !reintento401) {
+      if (window.TableroNative.googleInvalidarToken)
+        window.TableroNative.googleInvalidarToken(_tokenGoogleAndroid);
+      _tokenGoogleAndroid = ''; _tokenGoogleAndroidExpira = 0;
+      return asegurarTokenDrive(false).then(function () {
+        return driveApiFetch(url, opciones, true);
+      });
+    }
     if (r.status === 401) {
-      estado.ajustes.driveOAuthToken = '';
-      estado.ajustes.driveOAuthExpira = 0;
+      if (esGoogleNativoAndroid()) {
+        _tokenGoogleAndroid = ''; _tokenGoogleAndroidExpira = 0;
+      } else {
+        estado.ajustes.driveOAuthToken = '';
+        estado.ajustes.driveOAuthExpira = 0;
+      }
       estado.ajustes.driveOAuthError =
         'La sesión de Google venció; toca «Conectar mi cuenta de ' +
         'Google» en Importar.';
@@ -9169,6 +9248,10 @@ function driveApiFetch(url, opciones) {
     }
     return r;
   });
+}
+function urlApiDriveArchivo(id) {
+  return 'https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(id) + '?alt=media&supportsAllDrives=true';
 }
 function listarCarpetaDriveApi(idCarpeta, profundidad, vistos, ruta, omitir) {
   profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
@@ -9274,41 +9357,9 @@ var MENSAJE_DRIVE_IOS =
   '<b>«Elegir archivos (Excel o SINAVE .rar/.txt)»</b>.</div>';
 var MENSAJE_DRIVE_BLOQUEADO =
   '<div class="error-drive"><b>Tu cuenta no tiene acceso a la carpeta restringida.</b> ' +
-  'No se abre por enlace público. Conecta en la versión web la cuenta de Google ' +
+  'No se abre por enlace público. Conecta la cuenta de Google ' +
   'autorizada en Drive; si todavía no te la comparten, pide aprobación a Ruben ' +
   'con ese correo, tu rol y tus jurisdicciones.</div>';
-function listarCarpetaDrive(idCarpeta, profundidad, vistos, ruta, omitir) {
-  profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
-  if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
-  vistos[idCarpeta] = true;
-  /* v3.56: marca de tiempo para que el listado embebido de Drive no
-     devuelva una copia vieja sin el lote recién subido. */
-  var urlListado = C.urlCarpetaDrive(idCarpeta)
-    .replace('#list', '&_ts=' + Date.now() + '#list');
-  return driveNativo('driveFetchText', urlListado).then(function (r) {
-    if (!r.ok || C.esBloqueoDrive(r.body, r.status)) {
-      var e = new Error('carpeta-restringida'); e.bloqueoDrive = true; throw e;
-    }
-    var entradas = C.parseCarpetaDrive(r.body);
-    var archivos = entradas.filter(function (e) { return !e.esCarpeta; });
-    archivos.forEach(function (e) {
-      e.rutaCarpetas = ruta.map(function (c) { return c.nombre; }).join('/');
-      e.carpetaId = ruta.length ? ruta[ruta.length - 1].id : null;
-      e.carpetaNombre = ruta.length ? ruta[ruta.length - 1].nombre : '';
-    });
-    var sub = entradas.filter(function (e) { return e.esCarpeta &&
-      !(omitir && omitir[e.id]); });
-    var cadena = Promise.resolve(archivos);
-    sub.forEach(function (carpeta) {
-      cadena = cadena.then(function (acum) {
-        return listarCarpetaDrive(carpeta.id, profundidad + 1, vistos,
-          ruta.concat([{ id: carpeta.id, nombre: carpeta.nombre }]), omitir)
-          .then(function (mas) { return acum.concat(mas); });
-      });
-    });
-    return cadena;
-  });
-}
 var sincronizandoDrive = false;
 var _promesaSyncActual = null;
 /* PRIMARIO_OV desde Drive: descarga en flujo a caché nativa (87 MB no
@@ -9386,15 +9437,15 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
   }
   if (window.TableroNative && window.TableroNative.driveFetchFileToCache) {
     descarga = driveNativoArgs('driveFetchFileToCache',
-      [C.urlDescargaDrive(a.id),
+      [urlApiDriveArchivo(a.id),
         forzar ? '' : (previo.etag || ''),
         forzar ? '' : (previo.lastModified || ''),
-        String(forzar ? 0 : (previo.size || 0))],
+        String(forzar ? 0 : (previo.size || 0)), tokenActualDrive()],
       300000, progresoDescarga).then(function (r) {
       terminarDescarga();
       if (!r.ok) throw new Error('HTTP ' + (r.status || '?') +
         (r.status === 403 || r.status === 404
-          ? ' (sin acceso con enlace o archivo no disponible)' : ''));
+          ? ' (tu cuenta no tiene acceso a la carpeta restringida)' : ''));
       if (r.sinCambios && !forzar) return { sinCambios: true, meta: r };
       resumen.bajados++;
       if (!forzar && previo.hash && r.hash === previo.hash) {
@@ -9406,7 +9457,7 @@ function sincronizarPrimarioOv(a, log, resumen, automatica) {
     });
   } else if (window.fetch) {
     /* Navegador (sin puente nativo): Blob completo, solo para pruebas. */
-    descarga = fetch(C.urlDescargaDrive(a.id)).then(function (r) {
+    descarga = driveApiFetch(urlApiDriveArchivo(a.id)).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.blob();
     }).then(function (blob) {
@@ -9519,12 +9570,13 @@ function esArchivoAnioCongelado(a) {
 }
 function descargarNativoIncremental(a, previo) {
   return driveNativoArgs('driveFetchFileToCache',
-    [C.urlDescargaDrive(a.id), previo.etag || '',
-     previo.lastModified || '', String(previo.size || 0)], 300000)
+    [urlApiDriveArchivo(a.id), previo.etag || '',
+     previo.lastModified || '', String(previo.size || 0),
+     tokenActualDrive()], 300000)
   .then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + (r.status || '?') +
       (r.status === 403 || r.status === 404
-        ? ' (sin acceso con enlace o archivo no disponible)' : ''));
+        ? ' (tu cuenta no tiene acceso a la carpeta restringida)' : ''));
     var meta = { etag: r.etag || previo.etag || null,
       lastModified: r.lastModified || previo.lastModified || null,
       size: r.size || previo.size || null, hash: r.hash || null };
@@ -9557,7 +9609,7 @@ function descargarNativoIncremental(a, previo) {
 function programarSyncComponentes() {
   if (MODO_SYNC_FONDO || _syncComponentes.activa) return;
   if (!(estado.ajustes.carpetaDrive || '').trim()) return;
-  if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) return;
+  if (!esGoogleNativoAndroid() && !tokenDriveOAuthVigente()) return;
   var arrancar = function () {
     motivoPausaSyncAutomatica().then(function (motivo) {
       if (motivo) {
@@ -9612,11 +9664,25 @@ function sincronizarDrive(salida, automatica, opciones) {
         'se sincronizarán sin pegar enlaces.</div>';
     return Promise.resolve(0);
   }
-  /* Android: puente nativo con enlace de carpeta. iPhone/navegador:
-     API oficial de Drive con la cuenta autorizada de cada quien
-     (OAuth, v3.6); sin token vigente no se intenta nada y se guía a
-     conectar la cuenta, sin errores técnicos crudos. */
-  if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
+  /* v3.62: Android e iPhone usan API oficial con la cuenta
+     autorizada de cada quien. Android renueva el token en fondo
+     tras conectar una vez; ningún enlace público. */
+  if (!tokenDriveOAuthVigente()) {
+    if (esGoogleNativoAndroid() && !opciones._tokenReintentado) {
+      var opcionesToken = Object.assign({}, opciones,
+        { _tokenReintentado: true });
+      return asegurarTokenDrive(!automatica).then(function () {
+        return sincronizarDrive(salida, automatica, opcionesToken);
+      }).catch(function (e) {
+        estado.ajustes.driveUltimoError = e.message;
+        guardarAjustes();
+        if (salida && !automatica)
+          salida.innerHTML = '<div class="error-drive"><b>' +
+            esc(e.message) + '</b> Las carpetas están restringidas; ' +
+            'si tu cuenta no tiene acceso, pide aprobación a Ruben.</div>';
+        return 0;
+      });
+    }
     if (salida && !automatica) salida.innerHTML = MENSAJE_DRIVE_IOS;
     return Promise.resolve(0);
   }
@@ -9858,10 +9924,8 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
   var omitirCongeladas = !soloSinave
     ? (estado.ajustes.carpetasCongeladas || {}) : null;
   var carpetasParaCongelar = {};
-  return (hayPuenteDrive()
-    ? listarCarpetaDrive(idCarpeta, 0, {}, [], omitirCongeladas)
-    : listarCarpetaDriveApi(idCarpeta, 0, {}, [], omitirCongeladas)
-  ).then(function (archivos) {
+  return listarCarpetaDriveApi(idCarpeta, 0, {}, [], omitirCongeladas)
+  .then(function (archivos) {
     /* Carpeta de año anterior completa (todos sus Excel son de año
        congelado): tras sincronizar sin fallos se marca congelada y
        la automática ni siquiera la lista. */
@@ -9981,8 +10045,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
           clasif.accion !== 'omitir' &&
           !(soloSinave && opciones.forzarSinave) &&
           !necesitaReproceso &&
-          ((!hayPuenteDrive() || opciones.incremental) &&
-            archivoSinCambiosMeta(a, previo)) };
+          archivoSinCambiosMeta(a, previo) };
     });
     var nCongelados = plan.filter(function (x) {
       return x.congelado; }).length;
@@ -10000,15 +10063,14 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     }
     resumen.total = excels.length;
     linea('<p>Reviso <b>' + excels.length + ' archivos</b> (Excel y/o SINAVE .rar/.txt). ' +
-      (hayPuenteDrive() ? 'Descargando y procesando <b>uno por uno</b>'
+      (hayPuenteDrive() ? 'Descargando con tu cuenta autorizada y procesando <b>uno por uno</b>'
         : 'Descargando <b>3 en paralelo</b> y procesando en orden') +
       ' (si uno falla, los demás siguen):</p>' +
       '<div class="sync-barra"><div id="sync-barra-relleno"></div></div>');
     var descargas = {};
     var tiposSuciosSync = [];
     function iniciarDescarga(i) {
-      if (hayPuenteDrive() || i < 0 || i >= excels.length ||
-          descargas[i]) return;
+      if (i < 0 || i >= excels.length || descargas[i]) return;
       var a = excels[i];
       if (plan[i].clasif.accion === 'omitir' || plan[i].clasif.primarioOv ||
           plan[i].sinCambios || (a.size && a.size > 25 * 1048576)) return;
@@ -10079,16 +10141,6 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
                   return { sinCambiosNativo: true };
                 }
                 return d;
-              })
-          : hayPuenteDrive()
-          ? driveNativo('driveFetchFile', C.urlDescargaDrive(a.id))
-              .then(function (r) {
-                if (!r.ok || !r.base64)
-                  throw new Error('HTTP ' + (r.status || '?') +
-                    (r.status === 403 || r.status === 404
-                      ? ' (sin acceso con enlace o archivo no disponible)'
-                      : ''));
-                return base64ABuffer(r.base64);
               })
           : (descargas[idx]
               ? descargas[idx].then(function (r) {
@@ -10234,7 +10286,7 @@ function sincronizarUnaCarpeta(enlaceCarpeta, salida, automatica,
     }
     if (soloSinave) _syncSinaveOk = false;
     estado.ajustes.driveUltimoError = e.bloqueoDrive
-      ? 'la carpeta está restringida; conecta tu cuenta de Google autorizada en la versión web o pide aprobación a Ruben.'
+      ? 'la carpeta está restringida; conecta tu cuenta de Google autorizada en la app o pide aprobación a Ruben.'
       : (e.sinAccesoDrive
         ? 'tu cuenta de Google no tiene acceso a esa carpeta restringida; pide aprobación a Ruben con ese correo.'
         : mensajeErrorDrive(e));
@@ -12189,6 +12241,11 @@ function subirJsonRegistro(nombre, objeto) {
     });
 }
 function sincronizarRegistro() {
+  if (esGoogleNativoAndroid() && !tokenDriveOAuthVigente())
+    return asegurarTokenDrive(false).then(function () {
+      return sincronizarRegistro();
+    }).catch(function () { return guardarAjustes().then(function () {
+      return false; }); });
   recuperarAccesoExistente();
   var carpeta = idCarpetaRegistro();
   if (!carpeta) return guardarAjustes().then(function () { return false; });
@@ -12197,14 +12254,6 @@ function sincronizarRegistro() {
     leerLista = listarCarpetaDriveApi(carpeta).then(function (archivos) {
       var regs = archivos.filter(function (a) { return /^vectores-registro-.*\.json$/.test(a.nombre); });
       return Promise.all(regs.map(function (a) { return leerJsonDriveApi(a.id); }));
-    });
-  } else if (hayPuenteDrive()) {
-    leerLista = listarCarpetaDrive(carpeta).then(function (archivos) {
-      var regs = archivos.filter(function (a) { return /^vectores-registro-.*\.json$/.test(a.nombre); });
-      return Promise.all(regs.map(function (a) {
-        return driveNativo('driveFetchText', C.urlDescargaDrive(a.id))
-          .then(function (r) { try { return JSON.parse(r.body); } catch (e) { return null; } });
-      }));
     });
   } else return guardarAjustes().then(function () { return false; });
   return leerLista.then(function (objetos) {
@@ -12246,6 +12295,10 @@ function sincronizarRegistro() {
   });
 }
 function enviarSolicitudRegistro(nombre, rol, jurs) {
+  if (esGoogleNativoAndroid() && !tokenDriveOAuthVigente())
+    return asegurarTokenDrive(true).then(function () {
+      return enviarSolicitudRegistro(nombre, rol, jurs);
+    });
   var correo = correoRegistro();
   if (!correo || !tokenDriveOAuthVigente())
     return Promise.reject(new Error('Primero conecta tu cuenta de Google autorizada; el correo sale de esa cuenta, no se escribe a mano.'));
@@ -12266,6 +12319,10 @@ function enviarSolicitudRegistro(nombre, rol, jurs) {
     });
 }
 function decidirRegistro(correo, estadoDecision) {
+  if (esGoogleNativoAndroid() && !tokenDriveOAuthVigente())
+    return asegurarTokenDrive(true).then(function () {
+      return decidirRegistro(correo, estadoDecision);
+    });
   var par = _solicitudesRegistro.filter(function (x) { return x.solicitud.correo === correo; })[0];
   if (!par) return Promise.reject(new Error('Solicitud no encontrada; actualiza la lista.'));
   if (!esAprobadorRegistro())
@@ -17571,7 +17628,14 @@ function secImportar() {
     /* Android: carpeta por enlace con puente nativo. En web la
        sección OAuth de arriba es la ruta (v3.6). */
     (esWeb ? '' :
-    '<h3>Carpeta compartida (Google Drive)</h3>' +
+    '<h3>Carpetas restringidas (Google Drive)</h3>' +
+    '<p>' + (estado.ajustes.driveOAuthConectado
+      ? '<b>Cuenta de Google conectada' +
+        (cuentaGoogle().correo ? ': ' + esc(cuentaGoogle().correo) : '') +
+        '.</b> Android renueva el acceso en fondo para SINAVE de la mañana.'
+      : '<b>Conecta una vez tu cuenta de Google autorizada.</b> Después SINAVE y bases se sincronizan en automático sin enlace público.') + '</p>' +
+    (estado.ajustes.driveOAuthError
+      ? '<p class="alerta">' + esc(estado.ajustes.driveOAuthError) + '</p>' : '') +
     '<p>Las carpetas ya vienen precargadas; toca <b>«Sincronizar carpeta»</b>: la app lista ' +
     'los Excel de la carpeta de bases y, de la carpeta aparte de SINAVE, las ' +
     'descargas .rar/.txt de Dengue, Zika y Chikungunya. Al abrir la app ' +
@@ -17589,8 +17653,14 @@ function secImportar() {
     'y se leen aparte para casos recientes y la notificación de la mañana: ' +
     '<b>la base Dengue existente y su parte de Rociados/plataforma no se ' +
     'modifican</b>.</p>' +
+    '<button class="btn" id="conectar-drive-oauth">' +
+    (estado.ajustes.driveOAuthConectado
+      ? 'Cambiar / reconectar cuenta de Google'
+      : 'Conectar mi cuenta de Google') + '</button> ' +
     '<button class="btn" id="sincronizar-drive">Sincronizar carpeta</button> ' +
     '<button class="btn-mini" id="pedir-aprobacion-drive">Pedir aprobación</button>' +
+    (estado.ajustes.driveOAuthConectado
+      ? ' <button class="btn-mini" id="desconectar-drive-oauth">Desconectar cuenta</button>' : '') +
     (estado.ajustes.driveUltimaSync
       ? '<p class="t-detalle">Última sincronización: ' +
         esc(fechaHoraLocal(estado.ajustes.driveUltimaSync)) + '</p>' : '') +
@@ -17612,8 +17682,7 @@ function secAjustes() {
     (cuenta.correo ? '<div class="t-detalle">' + esc(cuenta.correo) + '</div>' : '') +
     '<div class="t-detalle">' + (tokenDriveOAuthVigente() || a.driveOAuthConectado
       ? 'Cuenta de Google autorizada para sincronizar'
-      : (esAndroid ? 'En Android la sincronización es por carpeta compartida; ' +
-          'guarda aquí tu nombre y el correo de tu cuenta de Google'
+      : (esAndroid ? 'Conecta tu cuenta de Google autorizada en Importar para sincronizar sin enlace público'
         : 'Conecta tu cuenta de Google en Importar para sincronizar')) +
     '</div></div></div>' +
     '<label>Tu nombre<input id="nombre-supervisor" type="text" value="' +
@@ -17624,15 +17693,15 @@ function secAjustes() {
     bloqueRegistro() +
     '<p class="t-detalle">Registro con Google: el correo debe salir de tu cuenta conectada. ' +
     'La solicitud guarda solo nombre, correo, rol y jurisdicciones en la carpeta de bases ya autorizada; ' +
-    'solo la cuenta de trabajo de Ruben la aprueba. En Android el registro/aprobación se hace en la versión web ' +
-    'con Google y aquí se revisa el estado con la carpeta vinculada.</p>' +
+    'solo la cuenta de trabajo de Ruben la aprueba. En Android conecta tu cuenta en la app; ' +
+    'el registro y la sincronización usan esa cuenta autorizada.</p>' +
     '<button class="btn" id="enviar-registro">Enviar solicitud / cambio de rol</button>' +
     '<button class="btn-mini" id="revisar-registro">Revisar registro</button>' +
-    (esAndroid ? '<button class="btn-mini" id="abrir-registro-web">Abrir registro web con Google</button>' : '') +
+    (esAndroid ? '<button class="btn-mini" id="conectar-google-ajustes">Conectar mi cuenta de Google</button>' : '') +
     bloqueAprobacionesRegistro() +
     '<button class="btn" id="guardar-nombre">Guardar cuenta</button>' +
-    (!esAndroid ? '<button class="btn-mini" data-ir="importar">' +
-      'Conectar mi cuenta de Google</button>' : '') +
+    '<button class="btn-mini" data-ir="importar">' +
+      'Conectar mi cuenta de Google</button>' +
     '<button class="btn-mini" id="ver-bienvenida">Ver mensaje de bienvenida</button>' +
     '<button class="btn-mini" id="ver-guia">Ver guía de primera vez</button></div>' +
     '<h3>Diseño</h3><div class="formulario">' +
@@ -19523,7 +19592,7 @@ function enlazar() {
   var sd = $('#sincronizar-drive');
   if (sd) sd.onclick = function () {
     guardarCamposDrive().then(function () {
-      if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) {
+      if (!esGoogleNativoAndroid() && !tokenDriveOAuthVigente()) {
         conectarDriveOAuth(false);
         return;
       }
@@ -19535,8 +19604,18 @@ function enlazar() {
   var btnConectar = $('#conectar-drive-oauth');
   if (btnConectar) btnConectar.onclick = function () {
     guardarCamposDrive().then(function () {
-      conectarDriveOAuth(false);
+      var promesa = conectarDriveOAuth(false);
+      if (promesa && promesa.then)
+        promesa.then(function () {
+          return sincronizarRegistro();
+        }).then(render).catch(function (e) { alert(e.message); render(); });
     });
+  };
+  var btnConectarAjustes = $('#conectar-google-ajustes');
+  if (btnConectarAjustes) btnConectarAjustes.onclick = function () {
+    conectarDriveOAuth(false).then(function () {
+      return sincronizarRegistro();
+    }).then(render).catch(function (e) { alert(e.message); render(); });
   };
   var btnDesconectar = $('#desconectar-drive-oauth');
   if (btnDesconectar) btnDesconectar.onclick = function () {
@@ -19608,9 +19687,8 @@ function enlazar() {
     sincronizarRegistro().then(render); };
   var btnRegistroWeb = $('#abrir-registro-web');
   if (btnRegistroWeb) btnRegistroWeb.onclick = function () {
-    var urlReg = 'https://rchua16.github.io/Vectores_estatal/';
-    if (window.TableroNative && window.TableroNative.abrirEnlace)
-      window.TableroNative.abrirEnlace(urlReg); else window.open(urlReg, '_blank', 'noopener');
+    conectarDriveOAuth(false).then(render)
+      .catch(function (e) { alert(e.message); });
   };
   $$('[data-aprobar-registro]').forEach(function (b) {
     b.onclick = function () { decidirRegistro(b.dataset.aprobarRegistro, 'aprobado')
@@ -20163,12 +20241,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 /* ---------- novedades tras actualizar (v3.33) ---------- */
-var VERSION_APP = '3.61';
+var VERSION_APP = '3.62';
 var NOVEDADES_APP = [
-  'Registro inicial en una sola pantalla: cuenta, rol y jurisdicciones se guardan y no se repiten.',
-  'Supervisor: puede ver cualquiera de las 8 jurisdicciones, además de sus asignadas, con la vista guardada.',
-  'Carpetas restringidas precargadas sin mostrar enlaces: solo cuentas de Google autorizadas sincronizan; sin acceso se pide aprobación.',
-  'iPhone: la selección de jurisdicciones se desplaza sin trabarse.'];
+  'Android: conecta tu cuenta de Google autorizada una vez en la app y SINAVE/bases se sincronizan en automático sin enlace público.',
+  'Carpetas restringidas precargadas sin mostrar enlaces: solo cuentas autorizadas en Drive bajan información; sin acceso se pide aprobación.'];
 /* v3.43: cola de ventanas centradas al inicio. Cada una se marca
    vista solo al cerrarla con OK/Empezar y no se repite. */
 var _colaVentanasInicio = [];
@@ -20323,14 +20399,11 @@ function mostrarBienvenida() {
     '<div class="formulario"><b>1. Tu cuenta de Google</b>' +
     '<p class="t-detalle">' + (cuentaGoogle().correo
       ? 'Conectada como <b>' + esc(cuentaGoogle().correo) + '</b>.'
-      : (esAndroid
-        ? 'En Android el registro con Google se completa en la versión web; tus datos de abajo quedan guardados aquí.'
-        : 'Conecta la cuenta autorizada; el correo sale de Google, no se escribe a mano.')) +
+      : 'Conecta la cuenta autorizada; el correo sale de Google, no se escribe a mano.') +
     '</p>' +
     (!cuentaGoogle().correo
       ? '<button class="btn" id="bv-conectar" type="button">' +
-        (esAndroid ? 'Abrir registro web con Google' :
-          'Conectar mi cuenta de Google') + '</button>' : '') +
+        'Conectar mi cuenta de Google' + '</button>' : '') +
     '</div>' +
     '<label><b>2. Tu nombre</b>' +
     '<input type="text" id="bv-nombre" placeholder="Tu nombre" value="' +
@@ -20376,24 +20449,27 @@ function mostrarBienvenida() {
   var btnConectar = $('#bv-conectar', el);
   if (btnConectar) btnConectar.onclick = function () {
     leerBorrador(true).then(function () {
-      if (esAndroid) {
-        var urlReg = 'https://rchua16.github.io/Vectores_estatal/';
-        if (window.TableroNative && window.TableroNative.abrirEnlace)
-          window.TableroNative.abrirEnlace(urlReg);
-        else window.open(urlReg, '_blank', 'noopener');
-      } else conectarDriveOAuth(false);
+      var promesa = conectarDriveOAuth(false);
+      if (promesa && promesa.then)
+        promesa.then(function () { mostrarBienvenida(); })
+          .catch(function (e) { alert(e.message); });
     });
   };
   $('#bv-guardar', el).onclick = function () {
     leerBorrador(!tokenDriveOAuthVigente()).then(function (d) {
       if (!tokenDriveOAuthVigente()) {
-        if (esAndroid) {
-          var urlReg2 = 'https://rchua16.github.io/Vectores_estatal/';
-          if (window.TableroNative && window.TableroNative.abrirEnlace)
-            window.TableroNative.abrirEnlace(urlReg2);
-          else window.open(urlReg2, '_blank', 'noopener');
-          alert('Tus datos quedaron guardados. Completa el registro con Google en la versión web.');
-        } else conectarDriveOAuth(false);
+        var promesaConectar = conectarDriveOAuth(false);
+        if (promesaConectar && promesaConectar.then)
+          promesaConectar.then(function () {
+            return enviarSolicitudRegistro(d.nombre, d.rol, d.jurs);
+          }).then(function () {
+            borradorRegistro().enviarAlConectar = false;
+            estado.ajustes.bienvenidaVista = true;
+            return guardarAjustes();
+          }).then(function () {
+            el.classList.remove('visible'); render();
+            alert('Solicitud enviada. Queda pendiente hasta que Ruben la apruebe.');
+          }).catch(function (e) { alert(e.message); });
         return;
       }
       return enviarSolicitudRegistro(d.nombre, d.rol, d.jurs).then(function () {
@@ -20520,7 +20596,7 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     if (lote >= hoy &&
         estado.ajustes.sinaveLoteNotificado === lote) return;
     if (!(estado.ajustes.carpetaSinave || '').trim()) return;
-    if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) return;
+    if (!esGoogleNativoAndroid() && !tokenDriveOAuthVigente()) return;
     _ultimaRecuperacionSinave = Date.now();
     sincronizarDrive(null, true, { soloSinave: true });
   };
@@ -20597,13 +20673,13 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
         setTimeout(function () {
           if ((estado.ajustes.carpetaDrive ||
                estado.ajustes.carpetaSinave) &&
-              (hayPuenteDrive() || tokenDriveOAuthVigente()))
+              (esGoogleNativoAndroid() || tokenDriveOAuthVigente()))
             sincronizarDrive(null, true, { soloSinave: true });
           else notificarResumenSinaveDiario(false);
         }, msIntento);
     });
   if (estado.ajustes.carpetaDrive || estado.ajustes.carpetaSinave) {
-    if (hayPuenteDrive() || tokenDriveOAuthVigente())
+    if (esGoogleNativoAndroid() || tokenDriveOAuthVigente())
       setTimeout(function () {
         /* v3.48: primero SINAVE solo; después componentes
            incremental en segundo plano, sin bloquear la UI. */
