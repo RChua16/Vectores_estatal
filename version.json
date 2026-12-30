@@ -1,8 +1,8 @@
 {
-  "versionCode": 78,
-  "versionName": "3.57",
-  "cambios": "Bioensayos: cada tipo de prueba abre su captura y baja a ella; letra ajustada a los cuadros sin palabras cortadas",
+  "versionCode": 79,
+  "versionName": "3.58",
+  "cambios": "Secciones en una sola ventana sin filtros; Nebulización, Entomología y Entomovirología completas sin partir palabras",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "9d6713dc9b6496139309110371edaabb6428fbef2230f8e682b4fbcaf8b71c4e",
+  "sha256": "567630375dc399b9eebd5fff81b58e6783a2c3ad6301f17a44aeb07af5d2648d",
   "tamano": 3455159
 }
