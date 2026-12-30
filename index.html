@@ -471,6 +471,33 @@ input:disabled,select:disabled,textarea:disabled{opacity:.65}
   background:var(--superficie2);color:var(--texto)}
 #vista-jurs{display:flex;flex-wrap:wrap;gap:8px}
 #vista-jurs .chip{flex:1 1 150px}
+
+/* v3.57 (Ruben, 30/12/2026): en Bioensayos las palabras se cortaban
+   dentro de los cuadros. La regla global overflow-wrap:anywhere +
+   word-break:break-word partía palabras en tarjetas angostas de
+   dos columnas. En Bioensayos: palabras completas siempre, icono
+   chico en fila, letra un punto menor y campos que nunca se
+   aplastan; claro y oscuro usan las mismas variables de tema. */
+.bio-formatos{grid-template-columns:1fr;gap:10px}
+@media(min-width:560px){.bio-formatos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bio-formatos .menu-tarjeta{flex-direction:row;align-items:center;gap:10px;
+  min-height:0;padding:12px;text-align:left}
+.bio-formatos .icono-seccion{width:42px;height:42px;font-size:23px;
+  border-radius:14px}
+.bio-formatos .menu-tarjeta b{font-size:14.5px;line-height:1.25}
+.bio-formatos .menu-tarjeta small{font-size:12.5px;line-height:1.35}
+.bio-formatos .menu-tarjeta,.bio-formatos .menu-tarjeta b,
+.bio-formatos .menu-tarjeta small,.bio-rejilla label,
+.bio-grupo summary,#bio-vista-actual h3,#bio-vista-actual h4,
+#bio-vista-actual .t-detalle,#bio-vista-actual .chip{
+  overflow-wrap:normal;word-break:normal;hyphens:none}
+.bio-rejilla{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+.bio-rejilla label{line-height:1.35}
+.bio-rejilla input,.bio-rejilla select{min-width:0}
+#bio-vista-actual{scroll-margin-top:12px}
+#bio-vista-actual .chips-semanas .chip{white-space:normal}
+body.letra-grande .bio-formatos .menu-tarjeta b{font-size:16px}
+body.letra-grande .bio-formatos .menu-tarjeta small{font-size:14px}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -16972,6 +16999,7 @@ var _bioPendienteConfirmar = null;
 var _bioComparacion = null;
 var _bioFechaRegistro = '';
 var _bioOcrTexto = '';
+var _bioDesplazar = false; 
 function bioDatos() {
   if (!estado.bioensayos) estado.bioensayos = { pruebas: [],
     comparativas: [], bitacora: [], umbral: 80, carpeta: '',
@@ -17709,7 +17737,7 @@ function subirJsonBio(carpeta, nombre, objeto) {
 function bioHtmlCaptura() {
   var def = BIO_TIPOS[_bioTipoCaptura];
   var hoy = C.fechaHoyLocal();
-  var html = '<h3>Nueva prueba · captura o escaneo</h3>' +
+  var html = '<h3>Nueva prueba · ' + esc(def.nombre) + '</h3>' +
     '<div class="formulario">' +
     '<label>Tipo de formato<select id="bio-tipo">' +
     Object.keys(BIO_TIPOS).map(function (t) {
@@ -17720,6 +17748,314 @@ function bioHtmlCaptura() {
     '<p class="t-detalle">' + esc(def.detalle) + '</p>' +
     '<label>Escanear foto del formato (OCR)' +
     '<input type="file" id="bio-foto" accept="image
+  if (_bioDesplazar) {
+    _bioDesplazar = false;
+    setTimeout(function () {
+      var destino = document.getElementById('bio-vista-actual');
+      if (destino) destino.scrollIntoView({ behavior: 'smooth',
+        block: 'start' });
+    }, 180);
+  }
+  $$('[data-bio-formato]').forEach(function (btn) {
+    btn.onclick = function () {
+      _bioTipoCaptura = btn.dataset.bioFormato;
+      _bioVista = 'captura'; _bioDesplazar = true; render();
+    };
+  });
+  $$('[data-bio-vista]').forEach(function (btn) {
+    btn.onclick = function () { _bioVista = btn.dataset.bioVista; _bioDesplazar = true; render(); };
+  });
+  var selTipo = $('#bio-tipo');
+  if (selTipo) selTipo.onchange = function () {
+    _bioTipoCaptura = selTipo.value; render(); };
+  var foto = $('#bio-foto');
+  if (foto) foto.onchange = function () {
+    var archivo = foto.files && foto.files[0];
+    var salida = $('#bio-ocr-salida');
+    if (!archivo) return;
+    if (!window.TextDetector || !window.createImageBitmap) {
+      _bioOcrTexto = 'Este equipo no trae lector OCR en el navegador: ' +
+        'la foto queda como referencia y capturas los campos a mano. ' +
+        'Nada se guardó todavía.';
+      if (salida) salida.textContent = _bioOcrTexto;
+      return;
+    }
+    salida.textContent = 'Leyendo la foto en el teléfono…';
+    createImageBitmap(archivo).then(function (bitmap) {
+      return new window.TextDetector().detect(bitmap);
+    }).then(function (bloques) {
+      var texto = (bloques || []).map(function (x) { return x.rawValue; })
+        .join(' ');
+      _bioOcrTexto = 'Texto detectado (confianza por revisar): ' +
+        texto.slice(0, 400);
+      salida.textContent = _bioOcrTexto;
+      var fecha = texto.match(/(\d{4})-(\d{2})-(\d{2})/) ||
+        texto.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (fecha && $('#bio-fecha')) {
+        $('#bio-fecha').value = fecha[1].length === 4 ?
+          fecha[1] + '-' + fecha[2] + '-' + fecha[3] :
+          fecha[3] + '-' + ('0' + fecha[2]).slice(-2) + '-' +
+          ('0' + fecha[1]).slice(-2);
+      }
+      var conocidos = ['clorpirifos','propoxur','spinosad','temefos',
+        'malation','alfacipermetrina','imidacloprid','bti','metopreno'];
+      var hallado = conocidos.filter(function (k) {
+        return texto.toLowerCase().indexOf(k) >= 0; })[0];
+      var campoIns = document.querySelector('[data-bio-campo="insecticida"]');
+      if (hallado && campoIns) campoIns.value = hallado;
+    }).catch(function () {
+      _bioOcrTexto = 'No se pudo leer la foto; captura a mano y confirma.';
+      salida.textContent = _bioOcrTexto;
+    });
+  };
+  var btnClima = $('#bio-clima');
+  if (btnClima) btnClima.onclick = function () {
+    if (!navigator.geolocation || !window.fetch) {
+      alert('Sin ubicación o sin internet: escribe temperatura, humedad y viento a mano.');
+      return;
+    }
+    btnClima.textContent = 'Obteniendo clima…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' +
+        pos.coords.latitude + '&longitude=' + pos.coords.longitude +
+        '&current=temperature_2m,relative_humidity_2m,wind_speed_10m';
+      fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+        var c = d.current || {};
+        [['temperatura', c.temperature_2m], ['tempInicio', c.temperature_2m],
+         ['tempCuarto', c.temperature_2m], ['humedad', c.relative_humidity_2m],
+         ['humInicio', c.relative_humidity_2m],
+         ['viento', c.wind_speed_10m + ' km/h']].forEach(function (par) {
+          var el = document.querySelector(
+            '[data-bio-campo="' + par[0] + '"]');
+          if (el && par[1] != null) el.value = par[1];
+        });
+        btnClima.textContent = '🌤️ Clima aplicado (editable)';
+      }).catch(function () {
+        alert('No se pudo obtener el clima; captúralo a mano.');
+        btnClima.textContent = '🌤️ Clima automático (opcional, editable)';
+      });
+    }, function () {
+      alert('No se pudo obtener tu ubicación; captura el clima a mano.');
+      btnClima.textContent = '🌤️ Clima automático (opcional, editable)';
+    }, { timeout: 12000 });
+  };
+  var btnRevisar = $('#bio-revisar');
+  if (btnRevisar) btnRevisar.onclick = function () {
+    var p = bioLeerFormulario();
+    _bioPendienteConfirmar = p;
+    var v = bioValidar(p), r = bioResumenPrueba(p);
+    var caja = $('#bio-confirmar');
+    caja.innerHTML = '<div class="analisis"><h3>Confirmar datos</h3>' +
+      '<p>Resultado calculado: <b>' + esc(r.texto) + '</b> (' +
+      esc(r.calculo.unidad) + ')</p>' +
+      (v.errores.length ? '<p class="alerta"><b>Errores:</b><br>' +
+        v.errores.map(esc).join('<br>') + '</p>' : '') +
+      (v.avisos.length ? '<p class="naranja"><b>Avisos:</b><br>' +
+        v.avisos.map(esc).join('<br>') + '</p>' : '') +
+      '<p class="t-detalle">Nada se guarda hasta que confirmes.</p>' +
+      '<button class="btn" id="bio-guardar">Guardar prueba confirmada</button></div>';
+    $('#bio-guardar').onclick = function () {
+      if (v.errores.length && !confirm(
+          'Hay errores de validación. ¿Guardar de todos modos como por revisar?'))
+        return;
+      var b = bioDatos();
+      b.pruebas = b.pruebas.filter(function (x) { return x.id !== p.id; });
+      b.pruebas.unshift(p);
+      bioBitacora('Prueba guardada', p.id,
+        BIO_TIPOS[p.tipo].nombre + ' · ' + r.texto);
+      guardarBio().then(function () {
+        _bioPendienteConfirmar = null;
+        _bioVista = 'registro'; _bioFechaRegistro = p.fecha;
+        alert('Prueba guardada en el teléfono' +
+          (navigator.onLine === false ? ' (sin internet; se sincroniza después).' : '.'));
+        revisarAvisosBioensayos();
+        render();
+      });
+    };
+    caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  var fechaRegistro = $('#bio-fecha-registro');
+  if (fechaRegistro) fechaRegistro.onchange = function () {
+    _bioFechaRegistro = fechaRegistro.value; render(); };
+  $$('[data-bio-dia]').forEach(function (btn) {
+    btn.onclick = function () {
+      _bioFechaRegistro = btn.dataset.bioDia; render(); };
+  });
+  $$('[data-bio-replica]').forEach(function (btn) {
+    btn.onclick = function () {
+      var p = bioDatos().pruebas.filter(function (x) {
+        return x.id === btn.dataset.bioReplica; })[0];
+      if (p) bioReplicaOficial(p);
+    };
+  });
+  $$('[data-bio-borrar]').forEach(function (btn) {
+    btn.onclick = function () {
+      if (!confirm('¿Borrar esta prueba de Bioensayos?')) return;
+      var b = bioDatos();
+      b.pruebas = b.pruebas.filter(function (x) {
+        return x.id !== btn.dataset.bioBorrar; });
+      bioBitacora('Prueba borrada', btn.dataset.bioBorrar, '');
+      guardarBio().then(render);
+    };
+  });
+  function pruebasDia() {
+    var fecha = _bioFechaRegistro || C.fechaHoyLocal();
+    return bioDatos().pruebas.filter(function (p) { return p.fecha === fecha; });
+  }
+  var btnExcelDia = $('#bio-excel-dia');
+  if (btnExcelDia) btnExcelDia.onclick = function () {
+    descargarTextoArchivo(bioCsv(pruebasDia()),
+      'bioensayos-' + (_bioFechaRegistro || C.fechaHoyLocal()) + '.csv',
+      'text/csv;charset=utf-8');
+  };
+  var btnExcelTodo = $('#bio-excel-todo');
+  if (btnExcelTodo) btnExcelTodo.onclick = function () {
+    descargarTextoArchivo(bioCsv(bioDatos().pruebas),
+      'bioensayos-todas.csv', 'text/csv;charset=utf-8');
+  };
+  var btnPdfDia = $('#bio-pdf-dia');
+  if (btnPdfDia) btnPdfDia.onclick = function () {
+    bioDescargarPdf(pruebasDia(),
+      'Pruebas del ' + (_bioFechaRegistro || C.fechaHoyLocal()));
+  };
+  var btnComparar = $('#bio-comparar');
+  function pintarComparacion() {
+    if (!_bioComparacion) return;
+    dibujarGraficaBio($('#bio-grafica'), _bioComparacion.series,
+      bioDatos().umbral, _bioComparacion.titulo);
+    var filas = [];
+    _bioComparacion.series.forEach(function (s) {
+      var bajo = s.puntos.filter(function (p) {
+        return p.valor < bioDatos().umbral; })[0];
+      filas.push([esc(s.nombre),
+        s.puntos.length ? fmt(s.puntos[s.puntos.length - 1].valor, 1) + ' %' : '—',
+        bajo ? esc(bajo.etiqueta) : 'se mantiene ≥ umbral']);
+    });
+    $('#bio-comp-tabla').innerHTML = tabla(
+      ['Insecticida','Último punto','Bajó del umbral'], filas);
+  }
+  if (btnComparar) btnComparar.onclick = function () {
+    bioDatos().umbral = Math.max(1, Math.min(100,
+      Number(($('#bio-umbral') || {}).value) || 80));
+    guardarBio();
+    bioGenerarComparacion($('#bio-comp-tipo').value,
+      $('#bio-comp-a').value, $('#bio-comp-b').value);
+    pintarComparacion();
+  };
+  if ($('#bio-grafica') && _bioComparacion) pintarComparacion();
+  var btnPng = $('#bio-png-hq');
+  if (btnPng) btnPng.onclick = function () {
+    descargarGraficaBioHQ(3000, 2000); };
+  var btnPngWa = $('#bio-png-wa');
+  if (btnPngWa) btnPngWa.onclick = function () {
+    descargarGraficaBioHQ(1600, 1067); };
+  var btnGuardarComp = $('#bio-guardar-comp');
+  if (btnGuardarComp) btnGuardarComp.onclick = function () {
+    if (!_bioComparacion) { alert('Primero genera la comparación.'); return; }
+    bioDatos().comparativas.unshift({ nombre: _bioComparacion.titulo,
+      tipo: _bioComparacion.tipo, a: _bioComparacion.a,
+      b: _bioComparacion.b, fecha: new Date().toISOString() });
+    bioBitacora('Comparativa guardada', '', _bioComparacion.titulo);
+    guardarBio().then(render);
+  };
+  $$('[data-bio-cargar-comp]').forEach(function (btn) {
+    btn.onclick = function () {
+      var c = bioDatos().comparativas[Number(btn.dataset.bioCargarComp)];
+      if (!c) return;
+      bioGenerarComparacion(c.tipo, c.a, c.b);
+      render();
+    };
+  });
+  $$('[data-bio-borrar-comp]').forEach(function (btn) {
+    btn.onclick = function () {
+      bioDatos().comparativas.splice(Number(btn.dataset.bioBorrarComp), 1);
+      guardarBio().then(render);
+    };
+  });
+  function leerReporte() {
+    var b = bioDatos();
+    if ($('#bio-rep-titulo')) b.reporte.titulo = $('#bio-rep-titulo').value;
+    if ($('#bio-rep-responsable'))
+      b.reporte.responsable = $('#bio-rep-responsable').value;
+    if ($('#bio-rep-conclusiones'))
+      b.reporte.conclusiones = $('#bio-rep-conclusiones').value;
+    if ($('#bio-carpeta')) b.carpeta = $('#bio-carpeta').value.trim();
+    return guardarBio();
+  }
+  var btnPdfTodo = $('#bio-pdf-todo');
+  if (btnPdfTodo) btnPdfTodo.onclick = function () {
+    leerReporte().then(function () {
+      bioDescargarPdf(bioDatos().pruebas, bioDatos().reporte.titulo);
+    });
+  };
+  var btnCompartir = $('#bio-compartir-reporte');
+  if (btnCompartir) btnCompartir.onclick = function () {
+    leerReporte().then(function () {
+      var b = bioDatos();
+      compartirTextoGenerico('Bioensayos · ' +
+        (b.reporte.titulo || 'Reporte de pruebas') + '\nPruebas: ' +
+        b.pruebas.length + '\n' + b.pruebas.slice(0, 8).map(function (p) {
+          return p.fecha + ' · ' + BIO_TIPOS[p.tipo].nombre + ' · ' +
+            ((p.campos || {}).insecticida || '') + ' · ' +
+            bioResumenPrueba(p).texto;
+        }).join('\n') +
+        (b.reporte.conclusiones ? '\nConclusiones: ' +
+          b.reporte.conclusiones : ''));
+    });
+  };
+  bioFirmaLienzo('bio-firma-resp', bioDatos().firmaResponsable);
+  bioFirmaLienzo('bio-firma-sup', bioDatos().firmaSupervisor);
+  function guardarFirma(idCanvas, campo, etiqueta) {
+    var canvas = document.getElementById(idCanvas);
+    if (!canvas) return;
+    bioDatos()[campo] = canvas.toDataURL('image/jpeg', 0.9);
+    bioBitacora('Firma guardada', '', etiqueta);
+    guardarBio().then(function () { alert('Firma guardada.'); });
+  }
+  var gfResp = $('#bio-guardar-firma-resp');
+  if (gfResp) gfResp.onclick = function () {
+    guardarFirma('bio-firma-resp', 'firmaResponsable', 'Responsable'); };
+  var gfSup = $('#bio-guardar-firma-sup');
+  if (gfSup) gfSup.onclick = function () {
+    guardarFirma('bio-firma-sup', 'firmaSupervisor', 'Supervisor'); };
+  [['bio-limpiar-firma-resp','firmaResponsable'],
+   ['bio-limpiar-firma-sup','firmaSupervisor']].forEach(function (par) {
+    var btn = document.getElementById(par[0]);
+    if (btn) btn.onclick = function () {
+      bioDatos()[par[1]] = ''; guardarBio().then(render); };
+  });
+  var btnSync = $('#bio-sincronizar');
+  if (btnSync) btnSync.onclick = function () {
+    leerReporte().then(function () { return bioSincronizar(); })
+      .then(function (r) {
+        $('#bio-sync-salida').innerHTML = '<p class="ok">Sincronizado: ' +
+          r.subidas + ' subidas · ' + r.total + ' pruebas en total.</p>';
+        setTimeout(render, 900);
+      }).catch(function (e) {
+        $('#bio-sync-salida').innerHTML = '<p class="alerta">' +
+          esc(e.message) + '</p>';
+      });
+  };
+  var btnRespaldo = $('#bio-respaldo');
+  if (btnRespaldo) btnRespaldo.onclick = function () {
+    descargarTextoArchivo(JSON.stringify(bioDatos(), null, 2),
+      'bioensayos-respaldo.json', 'application/json');
+  };
+}
+
+var SECCIONES = [
+  ['inicio', 'Inicio', secInicio], ['casos', 'Hotspots', secCasos], ['phmr', 'PHMR', secPHMR], ['sinave', 'SINAVE', secSinave],
+  ['nebulizacion', 'Nebulización', secNebulizacion], ['rociado', 'Rociado', secRociado],
+  ['larvario', 'Larvario', secLarvario], ['entomologia', 'Entomología', secEntomologia],
+  ['entomovirologia', 'Entomovirología', secEntomovirologia],
+  ['bioensayos', 'Bioensayos', secBioensayos], ['indicadores', 'Indicadores', secIndicadores],
+  ['insumos', 'Insumos', secInsumos], ['consulta', 'Consulta IA', secConsulta],
+  ['importar', 'Importar', secImportar], ['ajustes', 'Ajustes', secAjustes]
+];
+var cacheSecciones = {};
+var _renderSeq = 0;
+var _seccionRenderizada = null;
+
 function selectorEstable(el) {
   if (!el || el === document.body) return null;
   if (el.id) return '#' + el.id;
@@ -18643,10 +18979,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.56';
+var VERSION_APP = '3.57';
 var NOVEDADES_APP = [
-  'SINAVE de la mañana reforzado: los intentos 6:00, 6:30, 7:00 y 7:30 ya no se saltan aunque ayer haya avisado; si el lote de hoy aún no baja, se reintenta solo cada 15 minutos hasta el mediodía.',
-  'Al volver a la app, si el lote SINAVE de hoy no ha bajado o no ha avisado, se sincroniza y avisa una sola vez, sin duplicar el aviso del mismo lote.'];
+  'Bioensayos: al tocar cualquier tipo de prueba ahora baja directo a su captura, para que se vea que sí abrió.',
+  'Bioensayos: letra ajustada a los cuadros, sin palabras cortadas en tarjetas, campos y lecturas, en claro y oscuro.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
