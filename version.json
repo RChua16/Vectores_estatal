@@ -1,8 +1,8 @@
 {
-  "versionCode": 83,
-  "versionName": "3.62",
+  "versionCode": 84,
+  "versionName": "3.63",
   "cambios": "Android Google nativo: SINAVE y bases restringidas sin enlace público",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "db7839d3b513e396aa109dc73e505ac46f731b1a248ac8c43044dc8dae83d858",
+  "sha256": "5c11a3fb1764b00f18c35c977889a4f8333029ce9bf5c8f10302d5d4d6a7d96e",
   "tamano": 3459255
 }
