@@ -1,8 +1,8 @@
 {
-  "versionCode": 82,
-  "versionName": "3.61",
-  "cambios": "Carpetas restringidas precargadas sin mostrar enlaces; solo cuentas Google autorizadas sincronizan y sin acceso se pide aprobación; registro inicial guardado; supervisor ve cualquiera de las 8; iPhone sin trabarse",
+  "versionCode": 83,
+  "versionName": "3.62",
+  "cambios": "Android Google nativo: SINAVE y bases restringidas sin enlace público",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "f48f0a4dcb5116ee4d182785c006525388bd8705bdb7a63ae2dda8c66f5fc8f0",
+  "sha256": "db7839d3b513e396aa109dc73e505ac46f731b1a248ac8c43044dc8dae83d858",
   "tamano": 3459255
 }
