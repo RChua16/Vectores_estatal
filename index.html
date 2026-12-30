@@ -282,8 +282,6 @@ body.campo main{padding-bottom:132px}
 .menu-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
 .menu-cab h2{margin:0}.menu-cab p{margin:4px 2px 0;color:var(--gris)}
 .menu-cerrar{width:44px;height:44px;border-radius:50%;border:1px solid var(--borde);background:var(--superficie);color:var(--texto);font-size:24px;flex:none}
-.menu-filtros{display:flex;gap:8px;overflow-x:auto;padding:16px 0 12px;scrollbar-width:none}
-.menu-filtros .chip{flex:none}
 .menu-rejilla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 .menu-tarjeta{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--borde);background:var(--superficie);color:var(--texto);border-radius:22px;padding:14px;min-height:92px;box-shadow:var(--sombra)}
 .menu-tarjeta:active{transform:scale(.97)}
@@ -498,6 +496,43 @@ input:disabled,select:disabled,textarea:disabled{opacity:.65}
 #bio-vista-actual .chips-semanas .chip{white-space:normal}
 body.letra-grande .bio-formatos .menu-tarjeta b{font-size:16px}
 body.letra-grande .bio-formatos .menu-tarjeta small{font-size:14px}
+
+/* v3.58 (Ruben, 30/12/2026): Secciones en una sola ventana, sin
+   filtros arriba. La regla global overflow-wrap:anywhere partía
+   Nebulización / Entomología / Entomovirología en las tarjetas de
+   dos columnas; aquí las palabras van completas siempre, con icono
+   y letra ajustados para que el título más largo quepa entero en
+   teléfono, en claro y oscuro (mismas variables de tema). */
+#menu-secciones .menu-rejilla{margin-top:16px}
+#menu-secciones .menu-tarjeta{padding:13px;gap:10px;min-height:118px;
+  overflow-wrap:normal;word-break:normal;hyphens:none}
+#menu-secciones .menu-tarjeta .icono-seccion{width:46px;height:46px;
+  font-size:25px;border-radius:15px}
+#menu-secciones .menu-tarjeta>span:last-child{width:100%;min-width:0}
+#menu-secciones .menu-tarjeta b{font-size:15px;line-height:1.22;
+  letter-spacing:-.25px;overflow-wrap:normal;word-break:normal;
+  hyphens:none;white-space:normal}
+#menu-secciones .menu-tarjeta small{font-size:12.5px;line-height:1.32;
+  overflow-wrap:normal;word-break:normal;hyphens:none}
+body.letra-grande #menu-secciones .menu-tarjeta b{font-size:15.5px}
+body.letra-grande #menu-secciones .menu-tarjeta small{font-size:13.5px}
+@media(max-width:430px){
+  #menu-secciones .menu-rejilla{gap:10px}
+  #menu-secciones .menu-tarjeta{padding:12px;min-height:122px}
+  #menu-secciones .menu-tarjeta .icono-seccion{width:44px;height:44px;
+    font-size:24px}
+  #menu-secciones .menu-tarjeta b{font-size:14.5px}
+}
+@media(max-width:360px){
+  #menu-secciones .menu-hoja{padding-left:12px;padding-right:12px}
+  #menu-secciones .menu-tarjeta{padding:11px;min-height:116px}
+  #menu-secciones .menu-tarjeta .icono-seccion{width:40px;height:40px;
+    font-size:22px;border-radius:13px}
+  #menu-secciones .menu-tarjeta b{font-size:13.8px}
+  #menu-secciones .menu-tarjeta small{font-size:12px}
+  body.letra-grande #menu-secciones .menu-tarjeta b{font-size:13.2px}
+  body.letra-grande #menu-secciones .menu-tarjeta small{font-size:12.5px}
+}
 </style>
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -18117,23 +18152,14 @@ function restaurarPosicion(pos) {
 }
 
 var _menuSeccionesAbierto = false;
-var _menuSeccionesFiltro = 'todo';
 function htmlMenuSecciones() {
-  var filtros = [['todo', 'Todo'], ['campo', 'Campo'],
-    ['analisis', 'Análisis'], ['gestion', 'Gestión']];
-  var lista = seccionesPorRol().filter(function (sec) {
-    return _menuSeccionesFiltro === 'todo' ||
-      infoSeccion(sec[0])[2] === _menuSeccionesFiltro;
-  });
+  
+  var lista = seccionesPorRol();
   return '<div class="menu-hoja"><div class="menu-cab"><div>' +
     '<h2>Secciones</h2><p>Todo Vectores Estatal en un toque</p></div>' +
     '<button type="button" class="menu-cerrar" id="menu-cerrar" ' +
     'aria-label="Cerrar secciones">×</button></div>' +
-    '<div class="menu-filtros">' + filtros.map(function (f) {
-      return '<button type="button" class="chip' +
-        (_menuSeccionesFiltro === f[0] ? ' activa' : '') +
-        '" data-menu-filtro="' + f[0] + '">' + f[1] + '</button>';
-    }).join('') + '</div><div class="menu-rejilla">' +
+    '<div class="menu-rejilla">' +
     lista.map(function (sec) {
       var info = infoSeccion(sec[0]);
       return '<button type="button" class="menu-tarjeta' +
@@ -18158,11 +18184,6 @@ function pintarMenuSecciones() {
       _menuSeccionesAbierto = false; pintarMenuSecciones();
     }
   };
-  $$('[data-menu-filtro]', menu).forEach(function (b) {
-    b.onclick = function () {
-      _menuSeccionesFiltro = b.dataset.menuFiltro; pintarMenuSecciones();
-    };
-  });
   $$('[data-menu-seccion]', menu).forEach(function (b) {
     b.onclick = function () {
       _menuSeccionesAbierto = false;
@@ -18979,10 +19000,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.57';
+var VERSION_APP = '3.58';
 var NOVEDADES_APP = [
-  'Bioensayos: al tocar cualquier tipo de prueba ahora baja directo a su captura, para que se vea que sí abrió.',
-  'Bioensayos: letra ajustada a los cuadros, sin palabras cortadas en tarjetas, campos y lecturas, en claro y oscuro.'];
+  'Secciones: una sola ventana con todas las secciones, sin filtros arriba.',
+  'Secciones: Nebulización, Entomología y Entomovirología se leen completas, sin palabras partidas.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -19068,7 +19089,7 @@ var PASOS_GUIA = [
   ['🦟', 'Casos SINAVE sin abrir Excel',
    'Cada mañana la app sincroniza solo la carpeta SINAVE y avisa en la barra. En SINAVE compartes el mensaje y la tabla del día.'],
   ['🗺️', 'Secciones y mapas',
-   'En Secciones está todo: campo, análisis y gestión. En los mapas filtra por municipio, acerca con los dedos y descarga imágenes o animaciones presentables.'],
+   'En Secciones está todo en una sola ventana. En los mapas filtra por municipio, acerca con los dedos y descarga imágenes o animaciones presentables.'],
   ['🤖', 'Pregunta en palabras simples',
    'En Consulta escribe como hablas: «¿qué pendientes vencidos tengo?» o «¿y en Guadalupe?». La respuesta trae cifras y recomendación.']];
 function mostrarGuiaPrimeraVez(forzar) {
