@@ -7943,7 +7943,9 @@ function registrarCambiosSinave(previos, registros) {
 }
 var _resumenSinaveEnCurso = false;
 
-function marcarAvisoSinaveNativo(fecha) {
+function marcarAvisoSinaveNativo(fecha, lote) {
+  
+  if (lote && lote !== fecha) return;
   if (window.TableroNative && window.TableroNative.setSinaveAvisoFecha)
     window.TableroNative.setSinaveAvisoFecha(fecha);
 }
@@ -7981,7 +7983,7 @@ function notificarResumenSinaveDiario(forzar) {
   var loteActual = estado.ajustes.sinaveUltimaDescarga || hoy;
   if (!forzar && loteActual &&
       estado.ajustes.sinaveLoteNotificado === loteActual) {
-    marcarAvisoSinaveNativo(hoy);
+    marcarAvisoSinaveNativo(hoy, loteActual);
     return Promise.resolve(false);
   }
   if (!hayDescargasSinaveCompletas()) return Promise.resolve(false);
@@ -7989,6 +7991,13 @@ function notificarResumenSinaveDiario(forzar) {
   if (!nativo && !(window.Notification &&
       Notification.permission === 'granted'))
     return Promise.resolve(false);
+  
+  if (nativo && window.TableroNative.puedeNotificar) {
+    try {
+      if (!window.TableroNative.puedeNotificar())
+        return Promise.resolve(false);
+    } catch (e) {}
+  }
   var pend = cambiosPendientesSinave();
   var ultimo = estado.ajustes.sinaveUltimoResumen;
   
@@ -8003,7 +8012,7 @@ function notificarResumenSinaveDiario(forzar) {
     if (!ganado && !forzar) {
       
       estado.ajustes.sinaveLoteNotificado = loteActual;
-      marcarAvisoSinaveNativo(hoy);
+      marcarAvisoSinaveNativo(hoy, loteActual);
       _resumenSinaveEnCurso = false;
       return false;
     }
@@ -8025,7 +8034,7 @@ function enviarResumenSinave(hoy, loteActual, nuevos, confirmados,
       caducan: alertasActuales(90).length });
   
   if (ganado || usarUltimo) notificar(texto.titulo, texto.cuerpo, 10);
-  marcarAvisoSinaveNativo(hoy);
+  marcarAvisoSinaveNativo(hoy, loteActual);
   actualizarWidgetSinave(nuevos, confirmados,
     estado.ajustes.sinaveUltimaDescarga || hoy);
   if (forzar && !MODO_SYNC_FONDO)
@@ -8654,7 +8663,10 @@ function listarCarpetaDrive(idCarpeta, profundidad, vistos, ruta, omitir) {
   profundidad = profundidad || 0; vistos = vistos || {}; ruta = ruta || [];
   if (vistos[idCarpeta] || profundidad > 2) return Promise.resolve([]);
   vistos[idCarpeta] = true;
-  return driveNativo('driveFetchText', C.urlCarpetaDrive(idCarpeta)).then(function (r) {
+  
+  var urlListado = C.urlCarpetaDrive(idCarpeta)
+    .replace('#list', '&_ts=' + Date.now() + '#list');
+  return driveNativo('driveFetchText', urlListado).then(function (r) {
     if (!r.ok || C.esBloqueoDrive(r.body, r.status)) {
       var e = new Error('carpeta-restringida'); e.bloqueoDrive = true; throw e;
     }
@@ -8679,6 +8691,7 @@ function listarCarpetaDrive(idCarpeta, profundidad, vistos, ruta, omitir) {
   });
 }
 var sincronizandoDrive = false;
+var _promesaSyncActual = null;
 
 function sincronizarPrimarioOv(a, log, resumen, automatica) {
   function linea(html) { log.innerHTML += html; }
@@ -8965,6 +8978,13 @@ function sincronizarDrive(salida, automatica, opciones) {
   }
   
   if (sincronizandoDrive) {
+    
+    if (opciones.soloSinave && _promesaSyncActual) {
+      var reintentar = function () {
+        return sincronizarDrive(salida, automatica, opciones);
+      };
+      return _promesaSyncActual.then(reintentar, reintentar);
+    }
     if (!automatica && salida)
       salida.innerHTML = '<div class="aviso"><b>Ya hay una sincronización en curso</b> ' +
         '(la revisión automática al abrir). Espera a que termine y vuelve a tocar ' +
@@ -8980,7 +9000,7 @@ function sincronizarDrive(salida, automatica, opciones) {
     ? 'Sincronizando descargas SINAVE…'
     : 'Sincronizando carpetas de Drive…');
   var totalCambios = 0;
-  return (opciones.soloSinave
+  var promesaSync = (opciones.soloSinave
     ? Promise.resolve(0)
     : sincronizarUnaCarpeta(estado.ajustes.carpetaDrive, salida,
         automatica, false, opciones))
@@ -9004,6 +9024,7 @@ function sincronizarDrive(salida, automatica, opciones) {
         actualizarWidgetSinave([], [],
           estado.ajustes.sinaveUltimaDescarga || C.fechaHoyLocal());
         sincronizandoDrive = false;
+        _promesaSyncActual = null;
         if (!automatica) ocultarCargando();
         else if (totalCambios && !MODO_SYNC_FONDO &&
             !opciones.soloComponentes) render();
@@ -9011,9 +9032,12 @@ function sincronizarDrive(salida, automatica, opciones) {
       });
     }, function (e) {
       sincronizandoDrive = false;
+      _promesaSyncActual = null;
       if (!automatica) ocultarCargando();
       throw e;
     });
+  _promesaSyncActual = promesaSync;
+  return promesaSync;
 }
 
   function resumenParaIA() {
@@ -18619,10 +18643,10 @@ function enlazarChipsRendimiento(raiz) {
 }
 
 
-var VERSION_APP = '3.55';
+var VERSION_APP = '3.56';
 var NOVEDADES_APP = [
-  'Solo supervisores: en Ajustes, «Ver ahora» guarda tu selección —solo una de tus jurisdicciones, tus jurisdicciones o todas— y la puedes cambiar cuando quieras. Jefe ve todo el estado y técnico solo las asignadas.',
-  'Modo oscuro corregido: los filtros y selectores ya no salen blancos; se leen en claro y en oscuro.'];
+  'SINAVE de la mañana reforzado: los intentos 6:00, 6:30, 7:00 y 7:30 ya no se saltan aunque ayer haya avisado; si el lote de hoy aún no baja, se reintenta solo cada 15 minutos hasta el mediodía.',
+  'Al volver a la app, si el lote SINAVE de hoy no ha bajado o no ha avisado, se sincroniza y avisa una sola vez, sin duplicar el aviso del mismo lote.'];
 
 var _colaVentanasInicio = [];
 var _ventanaInicioActiva = false;
@@ -18879,10 +18903,36 @@ Promise.all([cargarDatosGuardados(), kvGet('ajustes'), kvGet('existencias'), kvG
     if (!estado.ajustes.carpetaDrive && !estado.ajustes.carpetaSinave) { terminarFondo(false, 'sin carpeta'); return; }
     sincronizarDrive(null, true, { soloSinave: true }).then(function () {
       actualizarResumenNativo();
-      terminarFondo(true, 'ok');
+      
+      var loteHoyAvisado =
+        estado.ajustes.sinaveLoteNotificado === C.fechaHoyLocal();
+      terminarFondo(loteHoyAvisado,
+        loteHoyAvisado ? 'ok' : 'sin-aviso-hoy');
     }, function (e) { terminarFondo(false, e && e.message); });
     return;
   }
+  
+  var _ultimaRecuperacionSinave = 0;
+  window.__recuperarSinave = function () {
+    if (MODO_SYNC_FONDO) return;
+    var ahora = new Date();
+    if (ahora.getHours() < 6) return;
+    if (Date.now() - _ultimaRecuperacionSinave < 5 * 60000) return;
+    var hoy = C.fechaHoyLocal();
+    var lote = estado.ajustes.sinaveUltimaDescarga || '';
+    if (lote >= hoy &&
+        estado.ajustes.sinaveLoteNotificado === lote) return;
+    if (!(estado.ajustes.carpetaSinave || '').trim()) return;
+    if (!hayPuenteDrive() && !tokenDriveOAuthVigente()) return;
+    _ultimaRecuperacionSinave = Date.now();
+    sincronizarDrive(null, true, { soloSinave: true });
+  };
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) window.__recuperarSinave();
+  });
+  window.addEventListener('focus', function () {
+    window.__recuperarSinave();
+  });
   
   window.__irSeccion = function (sec) {
     if (SECCIONES.some(function (x) { return x[0] === sec; })) {
