@@ -1,8 +1,8 @@
 {
-  "versionCode": 80,
-  "versionName": "3.59",
-  "cambios": "iPhone: corregido que en pantalla se veía código en vez de la app; Secciones en una sola ventana sin filtros",
+  "versionCode": 81,
+  "versionName": "3.60",
+  "cambios": "Registro inicial ágil guardado; supervisor puede ver cualquiera de las 8 jurisdicciones; carpetas precargadas sin mostrar enlaces a otros roles; iPhone selección de jurisdicción sin trabarse",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "90fac3ecb5e951ddfc5a431ba4bf47941bfc4867b80d34d2714bcd2527218ed1",
-  "tamano": 3455159
+  "sha256": "f87fde0e7a737e23e9dbb6632dc3c5011c2049b750520d96a2c5ac668793b64e",
+  "tamano": 3459255
 }
