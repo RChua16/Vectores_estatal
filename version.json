@@ -1,8 +1,8 @@
 {
-  "versionCode": 77,
-  "versionName": "3.56",
-  "cambios": "SINAVE mañana reforzado: intentos 6:00, 6:30, 7:00 y 7:30 sin saltarse, reintento cada 15 minutos hasta el mediodía si el lote de hoy no bajó, y recuperación al volver a la app, una sola notificación por lote.",
+  "versionCode": 78,
+  "versionName": "3.57",
+  "cambios": "Bioensayos: cada tipo de prueba abre su captura y baja a ella; letra ajustada a los cuadros sin palabras cortadas",
   "apkUrl": "https://rchua16.github.io/Vectores_estatal/VectoresEstatal.apk.b64.txt",
-  "sha256": "964a8717719156ea9d3ca3d8de6c20912e56535e5f47f5c8f026f6ed8ef15093",
+  "sha256": "9d6713dc9b6496139309110371edaabb6428fbef2230f8e682b4fbcaf8b71c4e",
   "tamano": 3455159
 }
